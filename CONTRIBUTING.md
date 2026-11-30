@@ -113,7 +113,13 @@ MySQL, MariaDB, TiDB, PostgreSQL, CockroachDB, YugabyteDB, ClickHouse, MongoDB, 
 
 Add a dependency only when it saves real work. Its license must be permissive (MIT, BSD, ISC, Apache 2.0, or MPL 2.0 for libraries used unmodified). GPL, LGPL and AGPL code can't go in, because Rowsmith ships as a single Apache-2.0 binary.
 
-Dependabot opens update pull requests every Monday: minor and patch updates grouped per ecosystem, major updates one at a time. After adding, removing or upgrading a dependency, including in a Dependabot pull request, regenerate the third-party notices and commit the result:
+Dependabot opens update pull requests every Monday: minor and patch updates grouped per ecosystem, major updates one at a time, each version at least 14 days after its release.
+
+- The grouped minor and patch pull requests merge by themselves ([dependabot-auto-merge.yml](.github/workflows/dependabot-auto-merge.yml)): a workflow approves each one and turns on auto-merge, so it merges once every required check passes. One with conflicts waits until Dependabot rebases it.
+- Major updates and security updates wait for a person. A security update skips the 14-day wait, so accepting a version that new is a decision to make on purpose.
+- GitHub starts no workflows for merges made this way, so [main-checks.yml](.github/workflows/main-checks.yml) starts CI and CodeQL every morning for a commit on main that hasn't had them.
+
+After adding, removing or upgrading a dependency, regenerate the third-party notices and commit the result. Pull requests that merged by themselves don't do this, so do it before each release too:
 
 ```bash
 python3 dev/notices.py
@@ -136,7 +142,7 @@ dev/sshx-sync.sh
 
 Releases are cut from `main` by pushing a version tag. The [release workflow](.github/workflows/release.yml) does the rest: it builds the server for Linux, macOS and Windows and the container image for linux/amd64 and linux/arm64, runs each build on its own platform, then publishes the image to `ghcr.io/abdulwaheedsyed/rowsmith` and a GitHub release with the archives, `SHA256SUMS`, a software bill of materials and signed build provenance. Changes to the release files run the same workflow as a dry run, which publishes nothing.
 
-1. In [CHANGELOG.md](CHANGELOG.md), give the version's section its date (`## 0.2.0 - 2026-11-02`). The workflow takes the release notes from it, and stops if the section is missing or still says Unreleased.
+1. Regenerate the third-party notices (`python3 dev/notices.py`), since Dependabot updates merged since the last release leave them behind. In [CHANGELOG.md](CHANGELOG.md), give the version's section its date (`## 0.2.0 - 2026-11-02`). The workflow takes the release notes from it, and stops if the section is missing or still says Unreleased.
 2. Tag the commit and push the tag:
 
    ```bash

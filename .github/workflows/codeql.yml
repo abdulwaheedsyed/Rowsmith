@@ -8,6 +8,8 @@ on:
   pull_request:
   schedule:
     - cron: "27 3 * * 1"
+  # Started by main-checks.yml for merges that GitHub starts no workflows for.
+  workflow_dispatch:
 
 permissions:
   contents: read

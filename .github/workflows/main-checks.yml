@@ -1,0 +1,39 @@
+# Runs CI and CodeQL on main when its latest commit has had neither.
+#
+# Dependabot pull requests merge through auto-merge turned on by the workflow
+# token (dependabot-auto-merge.yml), and GitHub starts no workflows for pushes
+# made with that token, so the merge commit on main would otherwise go
+# unchecked. A manual dispatch is the one event the token may still start.
+name: Checks on main
+
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  dispatch:
+    name: Start missing checks
+    if: github.repository == 'abdulwaheedsyed/Rowsmith'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Start CI and CodeQL for the latest commit
+        run: |
+          sha=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)
+          for wf in ci.yml codeql.yml; do
+            runs=$(gh api "repos/$GH_REPO/actions/workflows/$wf/runs?head_sha=$sha&branch=main" --jq .total_count)
+            if [ "$runs" = 0 ]; then
+              gh workflow run "$wf" --ref main
+              echo "Started $wf for ${sha:0:7}." >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "$wf already ran for ${sha:0:7}." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done

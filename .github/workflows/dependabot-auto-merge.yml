@@ -1,0 +1,49 @@
+# Approves Dependabot's grouped minor and patch updates and turns on
+# auto-merge, so each one merges by itself once every required check on main
+# passes. A pull request with conflicts can't merge; Dependabot rebases it and
+# the checks run again.
+#
+# Left for a person: major updates, which arrive one at a time so each can be
+# tested on its own, and security updates, which skip the 14-day wait and so
+# need someone to accept a newer version.
+name: Dependabot auto-merge
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  auto-merge:
+    name: Approve and auto-merge
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.repository == 'abdulwaheedsyed/Rowsmith'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - id: meta
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+
+      - name: Approve and merge once the checks pass
+        if: steps.meta.outputs.dependency-group != '' && steps.meta.outputs.update-type != 'version-update:semver-major'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.html_url }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          TYPE: ${{ steps.meta.outputs.update-type }}
+        run: |
+          approved=$(gh pr view "$PR" --json reviews --jq "[.reviews[] | select(.state == \"APPROVED\" and .commit.oid == \"$HEAD\")] | length")
+          if [ "$approved" = 0 ]; then
+            gh pr review "$PR" --approve --body "Grouped ${TYPE#version-update:} updates. Merges by itself once the required checks pass."
+          fi
+          gh pr merge "$PR" --auto --merge
+
+      - name: Leave for review
+        if: steps.meta.outputs.dependency-group == '' || steps.meta.outputs.update-type == 'version-update:semver-major'
+        env:
+          NAMES: ${{ steps.meta.outputs.dependency-names }}
+          TYPE: ${{ steps.meta.outputs.update-type }}
+        run: |
+          echo "Not merging by itself: $NAMES ($TYPE) is a major or security update, so it waits for a person." >> "$GITHUB_STEP_SUMMARY"
