@@ -48,6 +48,14 @@
   --xy-minimap-mask-background-color: color-mix(in srgb, var(--bg) 60%, transparent);
   --xy-minimap-node-background-color: var(--line-strong);
 }
+/* React Flow's styles sit in @layer xyflow, so base.css's unlayered
+   `button { color: inherit }` beats its button colour: set it here. */
+.diagram__canvas .react-flow__controls-button {
+  color: var(--xy-controls-button-color);
+}
+.diagram__canvas .react-flow__controls-button:hover {
+  color: var(--text);
+}
 .eredge .react-flow__edge-text {
   font-family: var(--font-mono);
   font-size: 10px;
