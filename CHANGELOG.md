@@ -4,6 +4,10 @@ The changes in each release of Rowsmith™. Versions follow [Semantic Versioning
 
 ## 0.7.1 - Unreleased
 
+### Changes
+
+- The structure diagram's own colours follow Rowsmith's theme when it differs from the system's. Its minimap shows the tables, and tables and relationships focused with the keyboard get a focus ring.
+
 ### Fixes
 
 - Built with Go 1.27.5 and golang.org/x/net 0.64.0, which fix six problems that Rowsmith's code reaches. Crafted input could make the server use excessive CPU or memory while it parsed media types (GO-2026-7037), decoded JSON (GO-2026-7038), read multipart uploads (GO-2026-7039), handled internationalized domain names (GO-2026-7051) or handled HTTP/2 trailers (GO-2026-7052). HTTP/2 connections made through an HTTPS proxy were also pooled under the target's address (GO-2026-7049). x/net 0.64.0 needs golang.org/x/crypto 0.60.0, so Rowsmith's copy of Go's SSH library (the one with compression) is rebuilt from that release.
