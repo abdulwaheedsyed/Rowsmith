@@ -1,0 +1,138 @@
+{
+ "docs": [
+  {
+   "_id": "cust-001",
+   "type": "customer",
+   "name": "Amira Haddad",
+   "email": "amira.haddad@example.com",
+   "city": "Riyadh",
+   "vip": false,
+   "since": "2021-02-11"
+  },
+  {
+   "_id": "cust-002",
+   "type": "customer",
+   "name": "Bilal Qureshi",
+   "email": "bilal.qureshi@example.com",
+   "city": "Dubai",
+   "vip": false,
+   "since": "2022-03-12"
+  },
+  {
+   "_id": "cust-003",
+   "type": "customer",
+   "name": "Chen Wei",
+   "email": "chen.wei@example.com",
+   "city": "Singapore",
+   "vip": false,
+   "since": "2023-04-13",
+   "tags": [
+    "wholesale",
+    "net-30"
+   ]
+  },
+  {
+   "_id": "cust-004",
+   "type": "customer",
+   "name": "Dana Kovacs",
+   "email": "dana.kovacs@example.com",
+   "city": "Budapest",
+   "vip": true,
+   "since": "2024-05-14"
+  },
+  {
+   "_id": "cust-005",
+   "type": "customer",
+   "name": "Elif Yilmaz",
+   "email": "elif.yilmaz@example.com",
+   "city": "Istanbul",
+   "vip": false,
+   "since": "2020-06-15",
+   "address": {
+    "street": "12 Harbour Rd",
+    "postcode": "34000"
+   }
+  },
+  {
+   "_id": "cust-006",
+   "type": "customer",
+   "name": "Farah Nasser",
+   "email": "farah.nasser@example.com",
+   "city": "Amman",
+   "vip": false,
+   "since": "2021-07-16",
+   "tags": [
+    "early-adopter"
+   ]
+  },
+  {
+   "_id": "cust-007",
+   "type": "customer",
+   "name": "Goran Petrov",
+   "email": "goran.petrov@example.com",
+   "city": "Sofia",
+   "vip": false,
+   "since": "2022-08-17"
+  },
+  {
+   "_id": "cust-008",
+   "type": "customer",
+   "name": "Hana Sato",
+   "email": "hana.sato@example.com",
+   "city": "Osaka",
+   "vip": true,
+   "since": "2023-09-18"
+  },
+  {
+   "_id": "cust-009",
+   "type": "customer",
+   "name": "Ines Duarte",
+   "email": "ines.duarte@example.com",
+   "city": "Lisbon",
+   "vip": false,
+   "since": "2024-01-10",
+   "tags": [
+    "wholesale",
+    "net-30"
+   ]
+  },
+  {
+   "_id": "cust-010",
+   "type": "customer",
+   "name": "Jonas Berg",
+   "email": "jonas.berg@example.com",
+   "city": "Oslo",
+   "vip": false,
+   "since": "2020-02-11"
+  },
+  {
+   "_id": "cust-011",
+   "type": "customer",
+   "name": "Kofi Mensah",
+   "email": "kofi.mensah@example.com",
+   "city": "Accra",
+   "vip": false,
+   "since": "2021-03-12"
+  },
+  {
+   "_id": "cust-012",
+   "type": "customer",
+   "name": "Lena Fischer",
+   "email": "lena.fischer@example.com",
+   "city": "Hamburg",
+   "vip": true,
+   "since": "2022-04-13",
+   "tags": [
+    "early-adopter"
+   ]
+  },
+  {
+   "_id": "ZZ-LEGACY-1",
+   "type": "customer",
+   "name": "Legacy Import",
+   "city": "Unknown",
+   "vip": false,
+   "note": "migrated from the old CRM"
+  }
+ ]
+}

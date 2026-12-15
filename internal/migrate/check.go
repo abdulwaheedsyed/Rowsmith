@@ -104,7 +104,7 @@ func Preview(p *Plan, source string, dst Endpoint) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if dst.engine() == SQLite || dst.engine() == MongoDB {
+	if dst.engine() == SQLite || docStore(dst.engine()) {
 		return out, nil
 	}
 	// The keys added after the rows, as changes to the new table.

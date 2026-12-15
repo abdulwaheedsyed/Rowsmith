@@ -22,6 +22,7 @@ func TestTypeMapping(t *testing.T) {
 	hive := target{Engine: Trino, Connector: "hive"}
 	cass := target{Engine: Cassandra}
 	es := target{Engine: Elastic}
+	couch := target{Engine: CouchDB}
 	cases := []struct {
 		src  string
 		col  driver.Column
@@ -105,6 +106,15 @@ func TestTypeMapping(t *testing.T) {
 		{Trino, driver.Column{Type: "decimal(12,2)", BaseType: "decimal", Kind: driver.KindDecimal, Precision: i64(12), Scale: i64(2)}, pg, use{}, "numeric(12,2)"},
 		{Trino, driver.Column{Type: "map(varchar, varchar)", BaseType: "map", Kind: driver.KindObject}, pg, use{}, "jsonb"},
 		{Trino, driver.Column{Type: "timestamp(3) with time zone", BaseType: "timestamp", Kind: driver.KindTimestamp, Scale: i64(3)}, my, use{}, "datetime(3)"},
+		{MySQL, driver.Column{Type: "decimal(12,3)", BaseType: "decimal", Kind: driver.KindDecimal, Precision: i64(12), Scale: i64(3)}, couch, use{}, "number"},
+		{MySQL, driver.Column{Type: "datetime(6)", BaseType: "datetime", Kind: driver.KindDateTime}, couch, use{}, "string"},
+		{Postgres, driver.Column{Type: "jsonb", BaseType: "jsonb", Kind: driver.KindJSON}, couch, use{}, "object"},
+		{Postgres, driver.Column{Type: "boolean", BaseType: "bool", Kind: driver.KindBool}, couch, use{}, "boolean"},
+		{CouchDB, driver.Column{Type: "integer", BaseType: "integer", Kind: driver.KindInt}, pg, use{}, "bigint"},
+		{CouchDB, driver.Column{Type: "number", BaseType: "number", Kind: driver.KindFloat}, pg, use{}, "double precision"},
+		{CouchDB, driver.Column{Type: "string", BaseType: "string", Kind: driver.KindString}, my, use{}, "longtext"},
+		{CouchDB, driver.Column{Type: "array", BaseType: "array", Kind: driver.KindArray}, pg, use{}, "jsonb"},
+		{CouchDB, driver.Column{Type: "mixed", BaseType: "mixed", Kind: driver.KindOther}, pg, use{}, "jsonb"},
 	}
 	for _, c := range cases {
 		m := typeFor(c.dst, canonOf(c.src, c.col), c.use)
@@ -192,6 +202,11 @@ func TestConvert(t *testing.T) {
 		{MySQL, Postgres, canon{T: "text"}, canon{T: "json"}, "plain", `"plain"`},
 		{MySQL, MSSQL, canon{T: "int", Bits: 64, Unsigned: true}, canon{T: "decimal"}, int64(0), "0"},
 		{SQLite, Postgres, canon{T: "decimal"}, canon{T: "decimal"}, 12.5, "12.5"},
+		{Postgres, CouchDB, canon{T: "timestamptz"}, canon{T: "timestamptz"}, "2024-02-29 12:00:00+03:00", "2024-02-29T09:00:00Z"},
+		{MySQL, CouchDB, canon{T: "datetime"}, canon{T: "datetime"}, "2024-02-29 12:00:00.5", "2024-02-29T12:00:00.5"},
+		{MySQL, CouchDB, canon{T: "date"}, canon{T: "date"}, "2024-02-29", "2024-02-29"},
+		{MySQL, CouchDB, canon{T: "decimal"}, canon{T: "decimal"}, int64(7), "7"},
+		{CouchDB, Postgres, canon{T: "object"}, canon{T: "json"}, driver.Doc{Keys: []string{"b", "a"}, Values: map[string]any{"a": int64(1), "b": "x"}}, `{"b":"x","a":1}`},
 	}
 	for i, c := range cases {
 		got, err := newConverter(c.src, c.dst, c.sk, c.dk)(c.in)
@@ -325,6 +340,49 @@ func TestSameEngine(t *testing.T) {
 		}
 		if family("tidb") != MySQL || family("cockroachdb") != Postgres || family("yugabytedb") != Postgres {
 			t.Fatal("families")
+		}
+	}
+}
+
+func TestCouchDBPlans(t *testing.T) {
+	couch := Endpoint{Info: driver.Info{ID: CouchDB, Name: "CouchDB", Design: &driver.TableDesign{Indexes: true}}}
+	mysql := Endpoint{Info: driver.Info{ID: MySQL, Name: "MySQL", Design: &driver.TableDesign{Indexes: true, ForeignKeys: true}}}
+	pg := Endpoint{Info: driver.Info{ID: Postgres, Name: "PostgreSQL", Design: &driver.TableDesign{Indexes: true, ForeignKeys: true}}}
+
+	orders := &driver.Table{Ref: driver.ObjectRef{Name: "Order Lines"}, PrimaryKey: []string{"id"},
+		Columns:     []driver.Column{{Name: "id", Type: "int", BaseType: "int", Kind: driver.KindInt}, {Name: "sku", Type: "varchar(20)", BaseType: "varchar", Kind: driver.KindString}},
+		Indexes:     []driver.Index{{Name: "ux_sku", Columns: []string{"sku"}, Unique: true}, {Name: "PRIMARY", Columns: []string{"id"}, Primary: true}},
+		ForeignKeys: []driver.ForeignKey{{Name: "fk", Columns: []string{"sku"}}}}
+	tp := planTable(mysql, couch, target{Engine: CouchDB}, orders, Options{Indexes: true, NameCase: "keep"}, map[string]int{})
+	if tp.Target != "order_lines" || len(tp.PrimaryKey) != 0 || len(tp.ForeignKeys) != 0 {
+		t.Errorf("MySQL → CouchDB: target %q, key %v, foreign keys %d", tp.Target, tp.PrimaryKey, len(tp.ForeignKeys))
+	}
+	if tp.Columns[0].Target != "_id" || !strings.Contains(strings.Join(tp.Columns[0].Notes, " "), "as text") {
+		t.Errorf("the key column: %+v", tp.Columns[0])
+	}
+	if len(tp.Indexes) != 1 || tp.Indexes[0].Unique || tp.Indexes[0].Note == "" {
+		t.Errorf("indexes: %+v", tp.Indexes)
+	}
+
+	docs := &driver.Table{Ref: driver.ObjectRef{Name: "orders"}, PrimaryKey: []string{"_id"},
+		Columns: []driver.Column{{Name: "_id", Type: "string", BaseType: "string", Kind: driver.KindString}, {Name: "_rev", Type: "string", BaseType: "string", Kind: driver.KindString},
+			{Name: "total", Type: "number", BaseType: "number", Kind: driver.KindFloat}}}
+	tp = planTable(couch, pg, target{Engine: Postgres}, docs, Options{NameCase: "keep"}, map[string]int{})
+	byTarget := map[string]*ColumnPlan{}
+	for _, c := range tp.Columns {
+		byTarget[c.Target] = c
+	}
+	if byTarget["id"] == nil || byTarget["_rev"] == nil || byTarget["_rev"].Include || byTarget["_extra"] == nil || byTarget["_extra"].Type != "jsonb" {
+		t.Errorf("CouchDB → PostgreSQL columns: %v", byTarget)
+	}
+	tp = planTable(couch, couch, target{Engine: CouchDB}, docs, Options{NameCase: "keep"}, map[string]int{})
+	last := tp.Columns[len(tp.Columns)-1]
+	if last.Source != MongoExtra || last.Target != MongoExtra || tp.Columns[0].Target != "_id" {
+		t.Errorf("CouchDB → CouchDB columns: %+v", tp.Columns)
+	}
+	for _, c := range []struct{ in, want string }{{"Order Lines", "order_lines"}, {"2024_sales", "t_2024_sales"}, {"a/b+c", "a/b+c"}} {
+		if got := couchName(c.in); got != c.want {
+			t.Errorf("couchName(%q) = %q, want %q", c.in, got, c.want)
 		}
 	}
 }

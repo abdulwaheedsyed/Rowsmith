@@ -67,6 +67,10 @@ type KindInfo struct {
 	Label  string `json:"label"`  // plural, e.g. "Tables"
 	Icon   string `json:"icon"`   // hint for the UI icon set
 	Browse bool   `json:"browse"` // has rows
+	// Children means an object of this kind holds others (a CouchDB
+	// database's views and indexes): Objects with Scope.Database set to
+	// the object's name lists them, and the navigator can expand it.
+	Children bool `json:"children,omitempty"`
 }
 
 type Info struct {
@@ -83,9 +87,9 @@ type Info struct {
 	Types       []string   `json:"types"`      // data types offered by the column editor
 	URLSchemes  []string   `json:"urlSchemes"` // connection URLs the form can parse
 	QuoteChar   string     `json:"quoteChar"`  // identifier quote for client-side snippets
-	// Levels name the engine's database and schema levels in the UI when
-	// they go by other names (keyspace, catalog, dataset); empty keeps
-	// "database" and "schema".
+	// Levels name the engine's database and schema levels, and its tables,
+	// in the UI when they go by other names (keyspace, catalog, dataset,
+	// index); empty keeps "database", "schema" and "table".
 	Levels *Levels `json:"levels,omitempty"`
 	// Design describes the structure editor for this engine; nil hides it.
 	Design *TableDesign `json:"design,omitempty"`
@@ -99,6 +103,9 @@ type Info struct {
 type Levels struct {
 	Database string `json:"database,omitempty"`
 	Schema   string `json:"schema,omitempty"`
+	// Table names the objects that hold rows when they go by another name
+	// (index, collection, database, key).
+	Table string `json:"table,omitempty"`
 }
 
 // PortRule is a default port for the field values in When.

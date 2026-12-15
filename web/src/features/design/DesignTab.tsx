@@ -6,7 +6,7 @@ import {
 import { ApiError, post, stream } from "../../lib/api";
 import { useDescribe, useDriver, useObjects } from "../../lib/queries";
 import { toast, useWorkspace, type Tab } from "../../lib/store";
-import type { Connection, DriverInfo, Field as DField, ObjectRef, TableDesign } from "../../lib/types";
+import { levelNames, type Connection, type DriverInfo, type Field as DField, type ObjectRef, type TableDesign } from "../../lib/types";
 import { Alert, Button, Dialog, Menu, MenuContent, MenuItem, MenuSep, MenuTrigger, Spinner, Tip } from "../../components/ui";
 import { SqlEditor } from "../query/SqlEditor";
 import { openObject } from "../workspace/actions";
@@ -81,13 +81,16 @@ export function DesignTab({ tab, conn }: { tab: Tab; conn: Connection }) {
 
   if (!drv) return <div className="design__center"><Spinner large /></div>;
   if (!design) return <div className="design__pad"><Alert kind="info" title="No structure editor for this engine">Use the SQL editor to change {drv.name} objects.</Alert></div>;
-  if (!creating && desc.error) return <div className="design__pad"><Alert kind="danger" title="Could not load the table">{(desc.error as Error).message}</Alert></div>;
+  if (!creating && desc.error) return <div className="design__pad"><Alert kind="danger" title={`Could not load the ${levelNames(drv).table}`}>{(desc.error as Error).message}</Alert></div>;
   if (!draft) return <div className="design__center"><Spinner large /></div>;
 
   const readOnly = conn.access === "read" || conn.readOnly;
   const changes = preview?.statements.length ?? 0;
   const canApply = !readOnly && problems.length === 0 && !previewErr && !previewing && !!preview && changes > 0;
   const docs = !design.columns;
+  const L = levelNames(drv);
+  // The kind a new one opens as: MongoDB's collections, everyone else's tables.
+  const newKind = drv.kinds.some((k) => k.kind === "collection") ? "collection" : "table";
 
   const discard = () => {
     useWorkspace.getState().updateTab(tab.id, { state: { ...tab.state, draft: undefined } });
@@ -127,7 +130,7 @@ export function DesignTab({ tab, conn }: { tab: Tab; conn: Connection }) {
     useWorkspace.getState().updateTab(tab.id, { state: { ...tab.state, draft: undefined } });
     if (creating) {
       toast.success(`Created ${draft.ref.name}`);
-      const ref = { ...draft.ref, kind: docs ? "collection" : "table" };
+      const ref = { ...draft.ref, kind: newKind };
       useWorkspace.getState().closeTab(tab.id);
       openObject(conn, ref, "structure");
     } else {
@@ -146,8 +149,8 @@ export function DesignTab({ tab, conn }: { tab: Tab; conn: Connection }) {
     <div className="design">
       <header className="design__head">
         <div className="grow" style={{ minWidth: 0 }}>
-          <div className="eyebrow">{creating ? `New ${docs ? "collection" : "table"}` : `Edit ${docs ? "collection" : "table"}`}{draft.ref.schema ? ` · ${draft.ref.schema}` : draft.ref.database ? ` · ${draft.ref.database}` : ""}</div>
-          <input className="design__name display" value={draft.ref.name} placeholder={docs ? "collection_name" : "table_name"} autoFocus={creating} spellCheck={false}
+          <div className="eyebrow">{creating ? `New ${L.table}` : `Edit ${L.table}`}{draft.ref.schema ? ` · ${draft.ref.schema}` : draft.ref.database ? ` · ${draft.ref.database}` : ""}</div>
+          <input className="design__name display" value={draft.ref.name} placeholder={`${L.table}_name`} autoFocus={creating} spellCheck={false}
             aria-label="Table name" onChange={(e) => setDraft((d) => ({ ...d, ref: { ...d.ref, name: e.target.value } }))} />
           {design.tableComment && (
             <input className="design__comment" value={draft.comment} placeholder="Add a description" aria-label="Table comment"
@@ -191,7 +194,7 @@ export function DesignTab({ tab, conn }: { tab: Tab; conn: Connection }) {
               ) : preview && changes === 0 ? (
                 <p className="faint design__nochange">Nothing to change yet. Edit the {docs ? "indexes or options" : "columns, keys or indexes"} and the statements appear here.</p>
               ) : preview ? (
-                <div className="design__script"><SqlEditor value={preview.script.trim()} onChange={() => {}} readOnly dialect={drv.dialect} driverId={conn.driver} language={docs ? "mongo" : "sql"} /></div>
+                <div className="design__script"><SqlEditor value={preview.script.trim()} onChange={() => {}} readOnly dialect={drv.dialect} driverId={conn.driver} language={drv.dialect === "mongodb" ? "mongo" : "sql"} /></div>
               ) : null}
             </div>
           )}

@@ -87,6 +87,7 @@ func (d redisDriver) Info() driver.Info {
 		Fields:     fields,
 		Caps:       driver.Caps{Databases: true, Keys: true, EditRows: true, DDL: true, Processes: true, Variables: true, Transactions: true},
 		Kinds:      kinds,
+		Levels:     &driver.Levels{Table: "key"},
 		Types:      []string{kindString, kindHash, kindList, kindSet, kindZSet, kindStream},
 	}
 }

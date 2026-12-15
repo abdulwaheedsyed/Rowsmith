@@ -267,8 +267,8 @@ func (r *run) all(ctx context.Context) error {
 		}
 	}
 
-	// SQLite and MongoDB get their keys with the table (see createDef).
-	if (r.p.Options.Indexes || r.p.Options.ForeignKeys) && ctx.Err() == nil && r.dst.engine() != SQLite && r.dst.engine() != MongoDB {
+	// SQLite and the document stores get their keys with the table (see createDef).
+	if (r.p.Options.Indexes || r.p.Options.ForeignKeys) && ctx.Err() == nil && r.dst.engine() != SQLite && !docStore(r.dst.engine()) {
 		r.phase("Adding indexes and foreign keys")
 		for _, tp := range order {
 			if ctx.Err() != nil {
@@ -453,7 +453,7 @@ func (r *run) createDef(tp *TablePlan) driver.TableDef {
 			Generated: c.Generated, GeneratedStored: c.GeneratedStored, OnUpdate: c.OnUpdate, Comment: c.Comment, Collation: c.Collation, SRID: c.SRID}
 		col.Kind = canonOf(r.dst.engine(), driver.Column{Type: c.Type, BaseType: baseOf(c.Type)}).kind()
 		def.Columns = append(def.Columns, driver.ColumnDef{Column: col})
-		if len(c.Values) > 0 && r.dst.engine() != MongoDB {
+		if len(c.Values) > 0 && !docStore(r.dst.engine()) {
 			def.Checks = append(def.Checks, driver.Check{Name: clipIdent(r.dst.engine(), tp.Target+"_"+c.Target+"_check"),
 				Expression: q(c.Target) + " IN (" + quoteValues(c.Values, sqlString) + ")"})
 		}
@@ -468,7 +468,7 @@ func (r *run) createDef(tp *TablePlan) driver.TableDef {
 			}
 		}
 	}
-	if r.dst.engine() == SQLite || r.dst.engine() == MongoDB {
+	if r.dst.engine() == SQLite || docStore(r.dst.engine()) {
 		def.Indexes = r.indexes(tp)
 	}
 	if r.dst.engine() == SQLite && r.p.Options.ForeignKeys {
@@ -637,10 +637,15 @@ func (r *run) copy(ctx context.Context, tp *TablePlan, dt *driver.Table, empty b
 			sk = canon{T: "object"}
 		}
 		var dk canon
-		if toMongo {
+		switch {
+		case toMongo:
 			dk = sk
 			hints = append(hints, driver.Column{Name: c.Target, Type: mongoType(sk)})
-		} else {
+		case r.dst.engine() == CouchDB:
+			// A new database knows no fields: values keep the source's types.
+			dk = sk
+			hints = append(hints, driver.Column{Name: c.Target, Type: couchdbTypeName(sk), Kind: canonOf(CouchDB, driver.Column{BaseType: couchdbTypeName(sk)}).kind()})
+		default:
 			dc, ok := dstCols[strings.ToLower(c.Target)]
 			if !ok && r.dst.engine() == DynamoDB {
 				// DynamoDB Local keeps no types for attributes outside the
@@ -672,7 +677,7 @@ func (r *run) copy(ctx context.Context, tp *TablePlan, dt *driver.Table, empty b
 
 	bi := r.dst.Conn.(driver.BulkImporter)
 	importTable := dt
-	if toMongo || r.dst.engine() == DynamoDB {
+	if toMongo || r.dst.engine() == DynamoDB || r.dst.engine() == CouchDB {
 		importTable = &driver.Table{Ref: dt.Ref, Columns: hints, PrimaryKey: dt.PrimaryKey}
 	}
 	if empty && toMongo {
@@ -686,7 +691,7 @@ func (r *run) copy(ctx context.Context, tp *TablePlan, dt *driver.Table, empty b
 	}
 	bq := r.src.Conn.(driver.BrowseQuerier)
 	req := driver.BrowseRequest{Ref: tp.Source}
-	if r.src.engine() != MongoDB {
+	if !docStore(r.src.engine()) {
 		for _, c := range cols {
 			req.Columns = append(req.Columns, c.src)
 		}
@@ -695,7 +700,7 @@ func (r *run) copy(ctx context.Context, tp *TablePlan, dt *driver.Table, empty b
 	if err != nil {
 		return err
 	}
-	cp := &copier{cols: cols, dg: newDigest(len(cols)), begin: begin, mongo: r.src.engine() == MongoDB,
+	cp := &copier{cols: cols, dg: newDigest(len(cols)), begin: begin, mongo: docStore(r.src.engine()), couch: r.src.engine() == CouchDB,
 		progress: func(n int64) { r.j.setTable(tp.Source.Name, func(t *TableRun) { t.Rows = n }) }}
 	cp.ctx = ctx
 	if cp.imp, err = begin(true); err != nil {
@@ -755,7 +760,7 @@ type copier struct {
 	ctx       context.Context
 	cols      []copyCol
 	idx       []int // stream position per column, -1 when absent
-	unmapped  []int // MongoDB: stream columns not in the plan, folded into the extra column
+	unmapped  []int // document stores: stream columns not in the plan, folded into the extra column
 	names     []string
 	state     int
 	imp       driver.RowImporter
@@ -765,7 +770,8 @@ type copier struct {
 	since     int
 	committed int64
 	dg        *digest
-	mongo     bool
+	mongo     bool // the source is a document store
+	couch     bool // the source is CouchDB, whose _rev isn't copied
 	progress  func(int64)
 	last      time.Time
 	err       error
@@ -811,7 +817,7 @@ func (c *copier) Columns(rc []driver.ResultColumn) error {
 	}
 	if c.mongo {
 		for i, col := range rc {
-			if !planned[col.Name] && col.Name != MongoExtra {
+			if !planned[col.Name] && col.Name != MongoExtra && !(c.couch && col.Name == "_rev") {
 				c.unmapped = append(c.unmapped, i)
 			}
 		}
@@ -819,7 +825,7 @@ func (c *copier) Columns(rc []driver.ResultColumn) error {
 	return nil
 }
 
-// extra merges the fields a MongoDB stream carried outside the plan.
+// extra merges the fields a document stream carried outside the plan.
 func (c *copier) extra(row []any, own any) any {
 	d := driver.Doc{Values: map[string]any{}}
 	if doc, ok := own.(driver.Doc); ok {

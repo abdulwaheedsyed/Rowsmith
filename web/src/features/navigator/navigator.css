@@ -353,3 +353,48 @@
     padding-right: 32px;
   }
 }
+
+/* Objects that hold others (a CouchDB database's views and indexes). */
+.navrow__expand {
+  position: absolute;
+  left: 2px;
+  top: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: var(--h-row);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--faint);
+  cursor: pointer;
+}
+.navrow__expand:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.navrow__expand:hover {
+  color: var(--text);
+}
+.navrow__expand svg {
+  width: 12px;
+  height: 12px;
+}
+.navrow--branch > .navitem.is-active::before {
+  display: none;
+}
+.navrow--child > .navitem {
+  padding-left: 38px;
+}
+.navrow--child > .navitem.is-active::before {
+  left: 26px;
+}
+.navchildren__note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px 4px 38px;
+  font-size: var(--fs-xs);
+}

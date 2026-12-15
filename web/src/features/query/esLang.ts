@@ -4,9 +4,20 @@ import type { Extension } from "@codemirror/state";
 
 // The Elasticsearch / OpenSearch console language (Kibana Dev Tools
 // syntax): a method and a path on one line, then a JSON body, with """
-// strings for scripts and # comments between requests.
+// strings for scripts and # comments between requests. CouchDB's console
+// uses the same syntax with its own endpoints and Mango keys.
 
 const METHODS = ["GET", "POST", "PUT", "DELETE", "HEAD", "PATCH"];
+const COUCH_METHODS = ["GET", "POST", "PUT", "DELETE", "HEAD", "COPY"];
+
+const COUCH_ENDPOINTS = `_all_dbs _dbs_info _active_tasks _up _session _membership _scheduler/jobs _scheduler/docs _replicate _uuids
+_node/_local/_config _node/_local/_stats _node/_local/_system _all_docs _design_docs _local_docs _find _explain _index _bulk_docs
+_bulk_get _changes _compact _view_cleanup _security _purge _revs_diff _design/ _view/ _info _partition/`.split(/\s+/);
+
+const MANGO_KEYS = `selector fields sort limit skip bookmark use_index r conflicts update stable execution_stats index ddoc name type
+partial_filter_selector partitioned $eq $ne $gt $gte $lt $lte $in $nin $exists $type $regex $and $or $not $nor $all $elemMatch
+$allMatch $keyMapMatch $size $mod $beginsWith docs keys key start_key end_key startkey endkey include_docs descending group
+group_level reduce inclusive_end views map language`.split(/\s+/);
 
 const ENDPOINTS = `_search _count _doc _create _update _bulk _mget _msearch _mapping _settings _alias _aliases _analyze _explain
 _field_caps _validate/query _delete_by_query _update_by_query _reindex _refresh _flush _forcemerge _stats _cat/indices _cat/nodes
@@ -33,7 +44,7 @@ const es = StreamLanguage.define<State>({
       return "string";
     }
     if (stream.sol()) {
-      const m = stream.match(/^\s*(GET|POST|PUT|DELETE|HEAD|PATCH)\b/i, false);
+      const m = stream.match(/^\s*(GET|POST|PUT|DELETE|HEAD|PATCH|COPY)\b/i, false);
       if (m) {
         stream.eatSpace();
         stream.eatWhile(/[A-Za-z]/);
@@ -74,24 +85,29 @@ const es = StreamLanguage.define<State>({
   languageData: { commentTokens: { line: "#" }, closeBrackets: { brackets: ["(", "[", "{", '"'] } },
 });
 
-function complete(ctx: CompletionContext): CompletionResult | null {
-  const line = ctx.state.doc.lineAt(ctx.pos);
-  const before = line.text.slice(0, ctx.pos - line.from);
-  const method = before.match(/^\s*([A-Za-z]*)$/);
-  if (method && (method[1] || ctx.explicit)) {
-    return { from: ctx.pos - method[1].length, options: METHODS.map((m) => ({ label: m, type: "keyword", apply: m + " " })), validFor: /^[A-Za-z]*$/ };
-  }
-  const path = before.match(/^\s*(?:GET|POST|PUT|DELETE|HEAD|PATCH)\s+\S*?([\w/.]*)$/i);
-  if (path) {
-    return { from: ctx.pos - path[1].length, options: ENDPOINTS.map((e) => ({ label: e, type: "function" })), validFor: /^[\w/.]*$/ };
-  }
-  const key = before.match(/"([\w.]*)$/);
-  if (key) {
-    return { from: ctx.pos - key[1].length, options: QUERY_KEYS.map((k) => ({ label: k, type: "property" })), validFor: /^[\w.]*$/ };
-  }
-  return null;
+function completer(methods: string[], endpoints: string[], keys: string[]) {
+  return (ctx: CompletionContext): CompletionResult | null => {
+    const line = ctx.state.doc.lineAt(ctx.pos);
+    const before = line.text.slice(0, ctx.pos - line.from);
+    const method = before.match(/^\s*([A-Za-z]*)$/);
+    if (method && (method[1] || ctx.explicit)) {
+      return { from: ctx.pos - method[1].length, options: methods.map((m) => ({ label: m, type: "keyword", apply: m + " " })), validFor: /^[A-Za-z]*$/ };
+    }
+    const path = before.match(/^\s*(?:GET|POST|PUT|DELETE|HEAD|PATCH|COPY)\s+\S*?([\w/.]*)$/i);
+    if (path) {
+      return { from: ctx.pos - path[1].length, options: endpoints.map((e) => ({ label: e, type: "function" })), validFor: /^[\w/.]*$/ };
+    }
+    const key = before.match(/"([\w.$]*)$/);
+    if (key) {
+      return { from: ctx.pos - key[1].length, options: keys.map((k) => ({ label: k, type: "property" })), validFor: /^[\w.$]*$/ };
+    }
+    return null;
+  };
 }
 
-export function esLanguage(): Extension {
+/** The console language for Elasticsearch and OpenSearch, or with
+ *  couchdb, for CouchDB's HTTP API. */
+export function esLanguage(flavor?: "couchdb"): Extension {
+  const complete = flavor === "couchdb" ? completer(COUCH_METHODS, COUCH_ENDPOINTS, MANGO_KEYS) : completer(METHODS, ENDPOINTS, QUERY_KEYS);
   return [es, es.data.of({ autocomplete: complete })];
 }

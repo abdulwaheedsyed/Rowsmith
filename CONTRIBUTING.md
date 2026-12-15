@@ -31,7 +31,7 @@ You need Docker, Node 22.12 or later, and Python 3 for the dev scripts. Go runs 
    ./dev/build.sh
    ```
 
-3. Start Rowsmith with throwaway MySQL, MariaDB, TiDB, PostGIS, CockroachDB, YugabyteDB, ClickHouse, MongoDB, Redis (a single server and a three-node cluster), Valkey, Cassandra, ScyllaDB, Elasticsearch, OpenSearch and Trino (with Iceberg, Delta Lake and Hive tables on S3 storage) servers, an SSH bastion, and a PostgreSQL server reachable only through the bastion:
+3. Start Rowsmith with throwaway MySQL, MariaDB, TiDB, PostGIS, CockroachDB, YugabyteDB, ClickHouse, MongoDB, Redis (a single server and a three-node cluster), Valkey, Cassandra, ScyllaDB, Elasticsearch, OpenSearch, DynamoDB Local, CouchDB and Trino (with Iceberg, Delta Lake and Hive tables on S3 storage) servers, an SSH bastion, and a PostgreSQL server reachable only through the bastion:
 
    ```bash
    docker compose -f dev/compose.yaml --env-file dev/.env up -d
@@ -69,7 +69,7 @@ cd web && npm run typecheck
 python3 dev/smoke.py
 ```
 
-The smoke test runs end to end against the dev stack on MySQL, MariaDB, TiDB, PostGIS, CockroachDB, YugabyteDB, ClickHouse, MongoDB, Redis, Redis Cluster, Valkey, Cassandra, ScyllaDB, Elasticsearch, OpenSearch and Trino: first-run setup and sign-in, connections and SSH tunnels, browsing, editing, queries and plans, read-only and production safeguards, viewer permissions and the audit log.
+The smoke test runs end to end against the dev stack on MySQL, MariaDB, TiDB, PostGIS, CockroachDB, YugabyteDB, ClickHouse, MongoDB, Redis, Redis Cluster, Valkey, Cassandra, ScyllaDB, Elasticsearch, OpenSearch, DynamoDB Local, CouchDB and Trino: first-run setup and sign-in, connections and SSH tunnels, browsing, editing, queries and plans, read-only and production safeguards, viewer permissions and the audit log.
 
 ### Integration tests
 
@@ -94,11 +94,12 @@ source dev/.env && NET=rowsmith-dev_dev GO_ENV="-e ROWSMITH_TEST_ORACLE_HOST=ora
 | Elasticsearch, OpenSearch | `ROWSMITH_TEST_ELASTIC_HOST=elasticsearch`, `ROWSMITH_TEST_ELASTIC_PASSWORD=$DEV_DB_PASSWORD` (user `elastic`, plain HTTP), `ROWSMITH_TEST_OPENSEARCH_HOST=opensearch`, `ROWSMITH_TEST_OPENSEARCH_PASSWORD=${DEV_DB_PASSWORD}Aa1!` (user `admin`, HTTPS with the demo certificate). `dev/seed/elastic-seed.sh` loads a products index, a catalog alias and an events-app data stream into each. |
 | Trino | `ROWSMITH_TEST_TRINO_HOST=trino`. The dev stack runs Trino with an Iceberg REST catalog and SeaweedFS as S3 storage; `trino-seed` loads `dev/seed/trino.sql`: Iceberg tables in `iceberg.shop` (with several snapshots) and Parquet and CSV files under `hive.raw`, and `dev/seed/trino-delta.sql`: a Delta Lake table in `delta.sales` with several versions. |
 | DynamoDB | `ROWSMITH_TEST_DYNAMODB_ENDPOINT=http://dynamodb:8000` (any access key). The dev stack runs DynamoDB Local in memory, and `dev/seed/dynamodb-seed.sh` creates Customers (with a global index), Orders (partition and sort key, a local index) and Sessions (provisioned, with TTL) and loads `dev/seed/dynamodb/`. The test creates and deletes its own `it_` tables. |
+| CouchDB | `ROWSMITH_TEST_COUCHDB_HOST=couchdb`, `ROWSMITH_TEST_COUCHDB_PASSWORD=$DEV_DB_PASSWORD` (user `admin`, plain HTTP). `dev/seed/couchdb-seed.sh` loads `dev/seed/couchdb/`: customers, products and orders databases, a `reports` design document with three views, a Mango index on orders, and a partitioned events database. The test creates and deletes its own `it_` databases. |
 | Databricks | `ROWSMITH_TEST_DATABRICKS_HOST`, `_HTTP_PATH` (a SQL warehouse's), `_TOKEN_FILE` (a file holding a personal access token): a workspace of your own, such as Free Edition. The test reads `samples.tpch` and works in a schema of its own in the `workspace` catalog, which it drops, using a minute or two of the warehouse. Run it with `go test` on the host. |
 | SSH compression | `ROWSMITH_TEST_SSH_HOST=bastion`, `ROWSMITH_TEST_SSH_PASSWORD=$DEV_SSH_PASSWORD`: runs compressed sessions against the bastion's OpenSSH, in `./internal/sshx/`. |
 | Redis, Valkey | `ROWSMITH_TEST_REDIS_HOST=redis`, `ROWSMITH_TEST_REDIS_PASSWORD=$DEV_DB_PASSWORD`, `ROWSMITH_TEST_VALKEY_HOST=valkey`, `ROWSMITH_TEST_VALKEY_USER=rowsmith`, `ROWSMITH_TEST_VALKEY_PASSWORD=$DEV_DB_PASSWORD`, and for the three-node cluster `ROWSMITH_TEST_REDIS_CLUSTER_HOST=redis-cluster`, `ROWSMITH_TEST_REDIS_CLUSTER_PASSWORD=$DEV_DB_PASSWORD` |
 
-MySQL, MariaDB, TiDB, PostgreSQL, CockroachDB, YugabyteDB, ClickHouse, MongoDB, Redis, Valkey, Cassandra, ScyllaDB, Elasticsearch, OpenSearch, DynamoDB and Trino are also covered by the smoke test.
+MySQL, MariaDB, TiDB, PostgreSQL, CockroachDB, YugabyteDB, ClickHouse, MongoDB, Redis, Valkey, Cassandra, ScyllaDB, Elasticsearch, OpenSearch, DynamoDB, CouchDB and Trino are also covered by the smoke test.
 
 ## Writing code
 

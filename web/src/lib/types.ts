@@ -43,6 +43,9 @@ export interface KindInfo {
   label: string;
   icon: string;
   browse: boolean;
+  /** Objects of this kind hold others (a CouchDB database's views and
+   *  indexes): objects?database=<name> lists them, and the navigator expands it. */
+  children?: boolean;
 }
 
 export interface DriverInfo {
@@ -62,17 +65,24 @@ export interface DriverInfo {
   design?: TableDesign;
   /** Default ports that depend on other fields (protocol, TLS); the first match wins. */
   ports?: { when: Record<string, string[]>; port: number }[];
-  /** Names of the database and schema levels where the engine uses others (keyspace, catalog, dataset). */
-  levels?: { database?: string; schema?: string };
+  /** Names of the database and schema levels where the engine uses others (keyspace, catalog, dataset),
+   *  and of the objects that hold rows when they aren't tables (collection, index, database, key). */
+  levels?: { database?: string; schema?: string; table?: string };
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** An engine's words for its database and schema levels, in the forms the UI needs. */
+/** An engine's words for its database and schema levels and its tables, in the forms the UI needs. */
 export function levelNames(drv?: DriverInfo) {
   const db = drv?.levels?.database || "database";
   const schema = drv?.levels?.schema || "schema";
-  return { db, schema, Db: cap(db), Schema: cap(schema), Dbs: cap(db) + "s", Schemas: cap(schema) + "s" };
+  const table = drv?.levels?.table || "table";
+  const tables = table === "index" ? "indices" : table + "s";
+  return {
+    db, schema, table, tables, Db: cap(db), Schema: cap(schema), Table: cap(table), Tables: cap(tables),
+    aTable: (/^[aeiou]/.test(table) ? "an " : "a ") + table,
+    Dbs: cap(db) + "s", Schemas: cap(schema) + "s",
+  };
 }
 
 /** What the structure editor may offer for an engine (driver.TableDesign). */

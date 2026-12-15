@@ -1,5 +1,5 @@
 # Throwaway databases for developing and testing Rowsmith.
-#   docker compose -f dev/compose.yaml --env-file dev/.env up -d            # core (MySQL, MariaDB, PostGIS, ClickHouse, MongoDB, Redis, Redis Cluster, Valkey, Cassandra, ScyllaDB, Elasticsearch, OpenSearch, DynamoDB, CockroachDB, YugabyteDB, TiDB, Trino with Iceberg and Delta Lake, SSH bastion): what dev/smoke.py tests
+#   docker compose -f dev/compose.yaml --env-file dev/.env up -d            # core (MySQL, MariaDB, PostGIS, ClickHouse, MongoDB, Redis, Redis Cluster, Valkey, Cassandra, ScyllaDB, Elasticsearch, OpenSearch, DynamoDB, CouchDB, CockroachDB, YugabyteDB, TiDB, Trino with Iceberg and Delta Lake, SSH bastion): what dev/smoke.py tests
 #   docker compose -f dev/compose.yaml --env-file dev/.env --profile full up -d   # + MSSQL, Oracle, BigQuery emulator
 # Nothing but Rowsmith is published, and only on 127.0.0.1.
 name: rowsmith-dev
@@ -462,6 +462,30 @@ services:
       AWS_SECRET_ACCESS_KEY: rowsmith
     entrypoint: ["/seed/dynamodb-seed.sh"]
     volumes: ["./seed/dynamodb-seed.sh:/seed/dynamodb-seed.sh:ro", "./seed/dynamodb:/seed/dynamodb:ro"]
+    networks: [dev]
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /tmp/ready"]
+      interval: 3s
+      timeout: 5s
+      retries: 100
+
+  # CouchDB 3, single node, with the admin user over plain HTTP.
+  couchdb:
+    image: couchdb:3.5.3
+    environment:
+      COUCHDB_USER: admin
+      COUCHDB_PASSWORD: ${DEV_DB_PASSWORD}
+    networks: [dev]
+
+  couchdb-seed:
+    image: couchdb:3.5.3
+    depends_on:
+      couchdb: { condition: service_started }
+    environment:
+      URL: http://couchdb:5984
+      AUTH: admin:${DEV_DB_PASSWORD}
+    entrypoint: ["/seed/couchdb-seed.sh"]
+    volumes: ["./seed/couchdb-seed.sh:/seed/couchdb-seed.sh:ro", "./seed/couchdb:/seed/couchdb:ro"]
     networks: [dev]
     healthcheck:
       test: ["CMD-SHELL", "test -f /tmp/ready"]

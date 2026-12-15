@@ -69,6 +69,9 @@ func translateDefault(srcEngine, dstEngine string, def string, k canon, dstType 
 	if dst == DynamoDB {
 		return nil, "DynamoDB attributes have no defaults; the default " + def + " was not carried over"
 	}
+	if dst == CouchDB {
+		return nil, "CouchDB documents have no defaults; the default " + def + " was not carried over"
+	}
 	if dst == Elastic {
 		return nil, "Elasticsearch fields have no defaults; the default " + def + " was not carried over"
 	}

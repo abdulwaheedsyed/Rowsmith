@@ -229,7 +229,7 @@ function ConnectionHome({ conn }: { conn: Connection }) {
           {drv?.caps.variables && <ToolButton icon={<SlidersHorizontal />} title="Variables & status" desc="Server configuration and counters" onClick={() => openPanel(conn, "variables")} />}
           {drv?.caps.users && <ToolButton icon={<UserRound />} title="Database users" desc="Accounts, roles and grants" onClick={() => openPanel(conn, "users")} />}
           <div className="connhome__tip muted">
-            <Kbd>{modKey()}</Kbd><Kbd>K</Kbd> jumps to any table · <Kbd>{modKey()}</Kbd><Kbd>B</Kbd> toggles the navigator
+            <Kbd>{modKey()}</Kbd><Kbd>K</Kbd> jumps to any {levelNames(drv).table} · <Kbd>{modKey()}</Kbd><Kbd>B</Kbd> toggles the navigator
           </div>
         </section>
       </div>
@@ -260,19 +260,20 @@ function TablesCard({ conn }: { conn: Connection }) {
   const sorted = [...list].sort((a, b) => measure(b) - measure(a) || a.name.localeCompare(b.name));
   const max = Math.max(1, ...sorted.map(measure));
   const total = list.reduce((n, o) => n + (o.size ?? 0), 0);
-  const noun = keys ? "key" : drv.caps.documents ? "collection" : "table";
+  const L = levelNames(drv);
+  const noun = L.table;
   const where = [scope?.database, scope?.schema].filter(Boolean).join(" · ");
   const shown = all ? sorted : sorted.slice(0, SHOWN);
   const has = (v?: number | null): v is number => v !== undefined && v !== null;
   return (
     <section className="card connhome__card connhome__card--wide">
       <div className="connhome__cardhead">
-        <h2 className="eyebrow truncate">{noun === "table" ? "Tables" : noun === "key" ? "Keys" : "Collections"}{where ? ` in ${where}` : ""}</h2>
-        {list.length > 0 && <span className="faint tnum">{pluralize(list.length, noun)}{sized ? ` · ${bytes(total)}` : ""}</span>}
+        <h2 className="eyebrow truncate">{L.Tables}{where ? ` in ${where}` : ""}</h2>
+        {list.length > 0 && <span className="faint tnum">{pluralize(list.length, noun, L.tables)}{sized ? ` · ${bytes(total)}` : ""}</span>}
       </div>
       {objs.isLoading && <Spinner />}
       {objs.error && <Alert kind="danger">{(objs.error as Error).message}</Alert>}
-      {objs.data && list.length === 0 && <p className="muted connhome__empty">No {noun}s here yet.</p>}
+      {objs.data && list.length === 0 && <p className="muted connhome__empty">No {L.tables} here yet.</p>}
       {list.length > 0 && (
         <div className="dblist">
           <div className="dblist__row dblist__row--table dblist__row--head" aria-hidden="true">

@@ -26,7 +26,7 @@ const ICONS: Record<string, typeof Table2> = {
   table: Table2, partitioned_table: Layers, view: Eye, materialized_view: Eye, foreign_table: Table2, function: FunctionSquare,
   procedure: FunctionSquare, trigger: Zap, event: CalendarClock, sequence: Hash, type: Shapes, extension: Puzzle, collection: Table2,
   routine: FunctionSquare, index: ListTree, package: Package, synonym: Link2, external_table: TableCellsSplit, timeseries: LineChart,
-  dictionary: BookOpen,
+  dictionary: BookOpen, system: Database,
   // Key types (Redis, Valkey).
   string: Type, hash: Hash, list: List, set: Boxes, zset: ListOrdered, stream: Activity, "ReJSON-RL": Braces,
 };
@@ -37,7 +37,7 @@ export function kindIcon(kind: string) {
 
 const DESIGNABLE = new Set(["table", "partitioned_table", "collection"]);
 export const KEY_KINDS = new Set(["string", "hash", "list", "set", "zset", "stream", "ReJSON-RL"]);
-const BROWSABLE = new Set(["data_stream", "alias", "streaming_table", "table", "partitioned_table", "view", "materialized_view", "foreign_table", "external_table", "collection", "timeseries", "dictionary", ...KEY_KINDS]);
+const BROWSABLE = new Set(["data_stream", "alias", "streaming_table", "system", "table", "partitioned_table", "view", "materialized_view", "foreign_table", "external_table", "collection", "timeseries", "dictionary", ...KEY_KINDS]);
 // Most keys the navigator lists (the server's limit).
 const KEY_LIMIT = 2000;
 
@@ -140,13 +140,16 @@ export function Navigator({ conn, onEdit }: { conn: Connection; onEdit(): void }
       if (canWrite && drv?.caps.editRows && DESIGNABLE.has(o.kind)) a.push({ icon: <FileUp />, label: "Import data…", onSelect: () => openImport(conn, { kind: "table", ref }) });
     }
     a.push("sep");
-    if (canWrite && drv?.caps.ddl) a.push({ icon: <Pencil />, label: "Rename…", onSelect: () => setNameDlg({ action: "rename", target: ref }) });
+    // CouchDB can't rename or empty a database, and its system databases stay.
+    const couch = drv?.dialect === "couchdb";
+    if (canWrite && drv?.caps.ddl && !couch) a.push({ icon: <Pencil />, label: "Rename…", onSelect: () => setNameDlg({ action: "rename", target: ref }) });
     a.push({ icon: <Copy />, label: "Copy name", onSelect: () => navigator.clipboard?.writeText(o.name) });
     a.push({ icon: <Copy />, label: "Copy qualified name", onSelect: () => navigator.clipboard?.writeText(qualified(ref, q, true)) });
-    if (canWrite && drv?.caps.ddl) {
+    if (canWrite && drv?.caps.ddl && o.kind !== "system") {
       a.push("sep");
-      if (o.kind === "table") a.push({ icon: <Scissors />, label: "Empty table…", danger: true, onSelect: () => setDdl({ action: "truncate", ref }) });
-      a.push({ icon: <Trash2 />, label: keys ? "Delete key…" : `Drop ${o.kind.replace("_", " ")}…`, danger: true, onSelect: () => setDdl({ action: "drop", ref }) });
+      if (o.kind === "table" && !couch) a.push({ icon: <Scissors />, label: `Empty ${L.table}…`, danger: true, onSelect: () => setDdl({ action: "truncate", ref }) });
+      const noun = keys ? "key" : o.kind === "table" || o.kind === "collection" ? L.table : o.kind === "design" ? "design document" : o.kind.replace("_", " ");
+      a.push({ icon: <Trash2 />, label: keys ? "Delete key…" : `Drop ${noun}…`, danger: true, onSelect: () => setDdl({ action: "drop", ref }) });
     }
     return a;
   };
@@ -166,6 +169,61 @@ export function Navigator({ conn, onEdit }: { conn: Connection; onEdit(): void }
       setScope(conn.id, { schema: pick?.name });
     }
     refresh();
+  };
+
+  // One object's row: children (a CouchDB database's views and indexes) are
+  // indented under their parent, which carries the expand toggle.
+  const renderRow = (o: DbObject, ref: ObjectRef, opts: { sized?: boolean; child?: boolean; expander?: { open: boolean; toggle(): void } } = {}) => {
+    const active = activeRef?.name === ref.name && (activeRef.schema ?? "") === (ref.schema ?? "") && (activeRef.database ?? "") === (ref.database ?? "");
+    const browsable = BROWSABLE.has(o.kind);
+    const actions = objectActions(o, ref);
+    const Icon = kindIcon(o.kind);
+    const ex = opts.expander;
+    return (
+      <div key={`${o.kind}:${o.name}`} className={`navrow ${opts.child ? "navrow--child" : ""} ${ex ? "navrow--branch" : ""}`}>
+        {ex && (
+          <button className="navrow__expand" onClick={ex.toggle} aria-expanded={ex.open} aria-label={`${ex.open ? "Collapse" : "Expand"} ${o.name}`}>
+            {ex.open ? <ChevronDown /> : <ChevronRight />}
+          </button>
+        )}
+        <RContext.Root>
+          <RContext.Trigger asChild>
+            <button
+              role="treeitem"
+              aria-expanded={ex ? ex.open : undefined}
+              className={`navitem ${active ? "is-active" : ""}`}
+              title={[o.name, o.comment || o.extra, facts(o)].filter(Boolean).join("\n")}
+              onClick={() => openObject(conn, ref, browsable ? "browse" : "definition", true)}
+              onDoubleClick={() => openObject(conn, ref, browsable ? "browse" : "definition", false)}
+            >
+              <Icon className="navitem__icon" />
+              <span className="navitem__name truncate">{o.name}</span>
+              {browsable && measure === "size" && opts.sized && o.size !== undefined && o.size !== null
+                ? <span className="navitem__meta mono">{bytes(o.size)}</span>
+                : o.rows !== undefined && o.rows !== null && browsable && <span className="navitem__meta mono">{compact(o.rows)}</span>}
+              {!browsable && o.extra && <span className="navitem__meta truncate mono">{o.extra}</span>}
+            </button>
+          </RContext.Trigger>
+          <RContext.Portal>
+            <RContext.Content className="menu">
+              {actions.map((x, k) => x === "sep"
+                ? <RContext.Separator key={k} className="menu__sep" />
+                : <CItem key={k} icon={x.icon} danger={x.danger} onSelect={x.onSelect}>{x.label}</CItem>)}
+            </RContext.Content>
+          </RContext.Portal>
+        </RContext.Root>
+        <Menu>
+          <MenuTrigger asChild>
+            <button className="navrow__more" aria-label={`Actions for ${o.name}`}><MoreHorizontal /></button>
+          </MenuTrigger>
+          <MenuContent align="start">
+            {actions.map((x, k) => x === "sep"
+              ? <MenuSep key={k} />
+              : <MenuItem key={k} icon={x.icon} danger={x.danger} onSelect={x.onSelect}>{x.label}</MenuItem>)}
+          </MenuContent>
+        </Menu>
+      </div>
+    );
   };
 
   return (
@@ -189,7 +247,7 @@ export function Navigator({ conn, onEdit }: { conn: Connection; onEdit(): void }
             {drv?.caps.users && <MenuItem icon={<UserRound />} onSelect={() => openPanel(conn, "users")}>Database users</MenuItem>}
             {canWrite && (drv?.design || drv?.caps.createDatabase || drv?.caps.editRows) && <MenuSep />}
             {canWrite && keys && ready && <MenuItem icon={<Plus />} onSelect={() => setNewKey("string")}>New key…</MenuItem>}
-            {canWrite && drv?.design && ready && <MenuItem icon={<PencilRuler />} onSelect={() => openDesign(conn, { database: scope.database, schema: scope.schema })}>New {drv.caps.documents ? "collection" : "table"}…</MenuItem>}
+            {canWrite && drv?.design && ready && <MenuItem icon={<PencilRuler />} onSelect={() => openDesign(conn, { database: scope.database, schema: scope.schema })}>New {L.table}…</MenuItem>}
             {canWrite && drv?.caps.createDatabase && <MenuItem icon={<Database />} onSelect={() => setNameDlg({ action: "create_database" })}>New {L.db}…</MenuItem>}
             {canWrite && drv?.caps.schemas && drv?.caps.ddl && (!hasDbs || !!scope.database) && <MenuItem icon={<Layers />} onSelect={() => setNameDlg({ action: "create_schema", target: { database: scope.database, name: "" } })}>New {L.schema}…</MenuItem>}
             {canWrite && drv?.caps.dropDatabase && scope.database && !dbs.data?.find((d) => d.name === scope.database)?.system && (
@@ -274,7 +332,6 @@ export function Navigator({ conn, onEdit }: { conn: Connection; onEdit(): void }
           const sized = BROWSABLE.has(kind) && list.some((o) => o.size !== undefined && o.size !== null);
           const info = drv?.kinds.find((k) => k.kind === kind);
           const isOpen = expanded[key] ?? (BROWSABLE.has(kind) || list.length < 30 || !!filter);
-          const Icon = kindIcon(kind);
           return (
             <div key={kind} className="navgroup" role="group">
               <div className="navgroup__bar">
@@ -290,8 +347,8 @@ export function Navigator({ conn, onEdit }: { conn: Connection; onEdit(): void }
                   </Tip>
                 )}
                 {(kind === "table" || kind === "collection") && canWrite && drv?.design && (
-                  <Tip label={`New ${kind}`}>
-                    <button className="navgroup__add" aria-label={`New ${kind}`} onClick={() => openDesign(conn, { database: scope.database, schema: scope.schema })}><Plus /></button>
+                  <Tip label={`New ${L.table}`}>
+                    <button className="navgroup__add" aria-label={`New ${L.table}`} onClick={() => openDesign(conn, { database: scope.database, schema: scope.schema })}><Plus /></button>
                   </Tip>
                 )}
                 {keys && canWrite && KEY_KINDS.has(kind) && kind !== "ReJSON-RL" && (
@@ -304,46 +361,13 @@ export function Navigator({ conn, onEdit }: { conn: Connection; onEdit(): void }
                 <div className="navgroup__items">
                   {list.map((o) => {
                     const ref = refOf(o);
-                    const active = activeRef?.name === o.name && (activeRef.schema ?? "") === (scope.schema ?? "") && (activeRef.database ?? "") === (scope.database ?? "");
-                    const browsable = BROWSABLE.has(o.kind);
-                    const actions = objectActions(o, ref);
+                    if (!info?.children) return renderRow(o, ref, { sized });
+                    const openKey = `nav:${conn.id}:obj:${o.name}`;
+                    const open = !!expanded[openKey];
                     return (
-                      <div key={o.name} className="navrow">
-                        <RContext.Root>
-                          <RContext.Trigger asChild>
-                            <button
-                              role="treeitem"
-                              className={`navitem ${active ? "is-active" : ""}`}
-                              title={[o.name, o.comment || o.extra, facts(o)].filter(Boolean).join("\n")}
-                              onClick={() => openObject(conn, ref, browsable ? "browse" : "definition", true)}
-                              onDoubleClick={() => openObject(conn, ref, browsable ? "browse" : "definition", false)}
-                            >
-                              <Icon className="navitem__icon" />
-                              <span className="navitem__name truncate">{o.name}</span>
-                              {browsable && measure === "size" && sized && o.size !== undefined && o.size !== null
-                                ? <span className="navitem__meta mono">{bytes(o.size)}</span>
-                                : o.rows !== undefined && o.rows !== null && browsable && <span className="navitem__meta mono">{compact(o.rows)}</span>}
-                              {!browsable && o.extra && <span className="navitem__meta truncate mono">{o.extra}</span>}
-                            </button>
-                          </RContext.Trigger>
-                          <RContext.Portal>
-                            <RContext.Content className="menu">
-                              {actions.map((x, k) => x === "sep"
-                                ? <RContext.Separator key={k} className="menu__sep" />
-                                : <CItem key={k} icon={x.icon} danger={x.danger} onSelect={x.onSelect}>{x.label}</CItem>)}
-                            </RContext.Content>
-                          </RContext.Portal>
-                        </RContext.Root>
-                        <Menu>
-                          <MenuTrigger asChild>
-                            <button className="navrow__more" aria-label={`Actions for ${o.name}`}><MoreHorizontal /></button>
-                          </MenuTrigger>
-                          <MenuContent align="start">
-                            {actions.map((x, k) => x === "sep"
-                              ? <MenuSep key={k} />
-                              : <MenuItem key={k} icon={x.icon} danger={x.danger} onSelect={x.onSelect}>{x.label}</MenuItem>)}
-                          </MenuContent>
-                        </Menu>
+                      <div key={o.name} className="navbranch">
+                        {renderRow(o, ref, { sized, expander: { open, toggle: () => toggle(openKey, !open) } })}
+                        {open && <NavChildren conn={conn} parent={o.name} order={drv?.kinds.map((k) => k.kind) ?? []} render={renderRow} />}
                       </div>
                     );
                   })}
@@ -367,11 +391,30 @@ export function Navigator({ conn, onEdit }: { conn: Connection; onEdit(): void }
   );
 }
 
+/** The objects inside an expanded one, loaded when it opens. */
+function NavChildren({ conn, parent, order, render }: {
+  conn: Connection; parent: string; order: string[];
+  render(o: DbObject, ref: ObjectRef, opts: { child: boolean }): ReactNode;
+}) {
+  const objects = useObjects(conn.id, parent, undefined, true);
+  const rank = (k: string) => (order.indexOf(k) < 0 ? 99 : order.indexOf(k));
+  const list = [...(objects.data ?? [])].sort((a, b) => rank(a.kind) - rank(b.kind) || a.name.localeCompare(b.name));
+  return (
+    <div className="navchildren" role="group" aria-label={`Inside ${parent}`}>
+      {objects.isLoading && <div className="navchildren__note faint"><Spinner /> Loading…</div>}
+      {objects.error && <div className="navchildren__note"><Alert kind="danger">{(objects.error as Error).message}</Alert></div>}
+      {objects.data && list.length === 0 && <div className="navchildren__note faint">No views or indexes</div>}
+      {list.map((o) => render(o, { database: parent, name: o.name, kind: o.kind }, { child: true }))}
+    </div>
+  );
+}
+
 export function sampleQuery(dialect: string | undefined, ref: ObjectRef, q: string) {
   if (dialect === "redis") return redisRead(ref);
   if (dialect === "mongodb") return `db.getCollection(${JSON.stringify(ref.name)}).find({}).limit(100)`;
   if (dialect === "partiql") return `SELECT *\nFROM ${JSON.stringify(ref.name)}`;
   if (dialect === "elasticsearch") return `GET /${ref.name}/_search\n{\n  "query": { "match_all": {} },\n  "size": 100\n}`;
+  if (dialect === "couchdb") return couchQuery(ref);
   if (dialect === "mssql") return `SELECT TOP (100) *\nFROM ${qualified(ref, q)}`;
   if (dialect === "plsql") return `SELECT *\nFROM ${qualified(ref, q)}\nFETCH FIRST 100 ROWS ONLY`;
   return `SELECT *\nFROM ${qualified(ref, q)}\nLIMIT 100`;
@@ -434,4 +477,14 @@ function redisRead(ref: ObjectRef) {
     case "ReJSON-RL": return `JSON.GET ${k}`;
   }
   return `GET ${k}\nTTL ${k}`;
+}
+
+/** A CouchDB request that reads a database or a view. */
+function couchQuery(ref: ObjectRef) {
+  const db = encodeURIComponent(ref.kind === "view" ? ref.database ?? "" : ref.name);
+  if (ref.kind === "view") {
+    const [ddoc, view] = [ref.name.slice(0, ref.name.indexOf("/")), ref.name.slice(ref.name.indexOf("/") + 1)];
+    return `GET /${db}/_design/${encodeURIComponent(ddoc)}/_view/${encodeURIComponent(view)}?limit=100`;
+  }
+  return `POST /${db}/_find\n{\n  "selector": {},\n  "limit": 100\n}`;
 }

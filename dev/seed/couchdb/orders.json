@@ -1,0 +1,1151 @@
+{
+ "docs": [
+  {
+   "_id": "ord-0001",
+   "customer": "cust-002",
+   "status": "paid",
+   "placed_at": "2026-02-02T09:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1001",
+     "qty": 2,
+     "price": 24.5
+    },
+    {
+     "sku": "SKU-1001",
+     "qty": 1,
+     "price": 24.5
+    },
+    {
+     "sku": "SKU-1007",
+     "qty": 4,
+     "price": 27.5
+    }
+   ],
+   "total": 183.5
+  },
+  {
+   "_id": "ord-0002",
+   "customer": "cust-001",
+   "status": "paid",
+   "placed_at": "2026-03-03T10:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1002",
+     "qty": 4,
+     "price": 31.0
+    }
+   ],
+   "total": 124.0
+  },
+  {
+   "_id": "ord-0003",
+   "customer": "cust-001",
+   "status": "shipped",
+   "placed_at": "2026-04-04T11:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1002",
+     "qty": 2,
+     "price": 31.0
+    },
+    {
+     "sku": "SKU-1001",
+     "qty": 4,
+     "price": 24.5
+    },
+    {
+     "sku": "SKU-1001",
+     "qty": 2,
+     "price": 24.5
+    }
+   ],
+   "total": 209.0
+  },
+  {
+   "_id": "ord-0004",
+   "customer": "cust-009",
+   "status": "cancelled",
+   "placed_at": "2026-05-05T12:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1003",
+     "qty": 3,
+     "price": 4.75
+    },
+    {
+     "sku": "SKU-1007",
+     "qty": 2,
+     "price": 27.5
+    },
+    {
+     "sku": "SKU-1002",
+     "qty": 3,
+     "price": 31.0
+    }
+   ],
+   "total": 162.25
+  },
+  {
+   "_id": "ord-0005",
+   "customer": "cust-010",
+   "status": "open",
+   "placed_at": "2026-06-06T13:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1003",
+     "qty": 1,
+     "price": 4.75
+    },
+    {
+     "sku": "SKU-1004",
+     "qty": 3,
+     "price": 129.0
+    },
+    {
+     "sku": "SKU-1002",
+     "qty": 1,
+     "price": 31.0
+    }
+   ],
+   "total": 422.75
+  },
+  {
+   "_id": "ord-0006",
+   "customer": "cust-011",
+   "status": "paid",
+   "placed_at": "2026-07-07T14:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1004",
+     "qty": 4,
+     "price": 129.0
+    }
+   ],
+   "total": 516.0
+  },
+  {
+   "_id": "ord-0007",
+   "customer": "cust-004",
+   "status": "paid",
+   "placed_at": "2026-08-08T15:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1007",
+     "qty": 3,
+     "price": 27.5
+    },
+    {
+     "sku": "SKU-1008",
+     "qty": 4,
+     "price": 21.0
+    },
+    {
+     "sku": "SKU-1006",
+     "qty": 3,
+     "price": 18.0
+    }
+   ],
+   "total": 220.5,
+   "coupon": "WELCOME10"
+  },
+  {
+   "_id": "ord-0008",
+   "customer": "cust-010",
+   "status": "shipped",
+   "placed_at": "2026-09-09T16:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1004",
+     "qty": 1,
+     "price": 129.0
+    }
+   ],
+   "total": 129.0
+  },
+  {
+   "_id": "ord-0009",
+   "customer": "cust-010",
+   "status": "cancelled",
+   "placed_at": "2026-10-10T17:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1008",
+     "qty": 3,
+     "price": 21.0
+    },
+    {
+     "sku": "SKU-1008",
+     "qty": 3,
+     "price": 21.0
+    }
+   ],
+   "total": 126.0
+  },
+  {
+   "_id": "ord-0010",
+   "customer": "cust-003",
+   "status": "open",
+   "placed_at": "2026-11-11T08:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1002",
+     "qty": 4,
+     "price": 31.0
+    }
+   ],
+   "total": 124.0
+  },
+  {
+   "_id": "ord-0011",
+   "customer": "cust-011",
+   "status": "paid",
+   "placed_at": "2026-01-12T09:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1003",
+     "qty": 4,
+     "price": 4.75
+    },
+    {
+     "sku": "SKU-1007",
+     "qty": 1,
+     "price": 27.5
+    }
+   ],
+   "total": 46.5
+  },
+  {
+   "_id": "ord-0012",
+   "customer": "cust-012",
+   "status": "paid",
+   "placed_at": "2026-02-13T10:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1006",
+     "qty": 3,
+     "price": 18.0
+    }
+   ],
+   "total": 54.0
+  },
+  {
+   "_id": "ord-0013",
+   "customer": "cust-005",
+   "status": "shipped",
+   "placed_at": "2026-03-14T11:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1008",
+     "qty": 4,
+     "price": 21.0
+    },
+    {
+     "sku": "SKU-1002",
+     "qty": 1,
+     "price": 31.0
+    }
+   ],
+   "total": 115.0
+  },
+  {
+   "_id": "ord-0014",
+   "customer": "cust-005",
+   "status": "cancelled",
+   "placed_at": "2026-04-15T12:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1002",
+     "qty": 1,
+     "price": 31.0
+    },
+    {
+     "sku": "SKU-1005",
+     "qty": 4,
+     "price": 59.9
+    }
+   ],
+   "total": 270.6,
+   "coupon": "WELCOME10"
+  },
+  {
+   "_id": "ord-0015",
+   "customer": "cust-010",
+   "status": "open",
+   "placed_at": "2026-05-16T13:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1007",
+     "qty": 3,
+     "price": 27.5
+    },
+    {
+     "sku": "SKU-1001",
+     "qty": 4,
+     "price": 24.5
+    },
+    {
+     "sku": "SKU-1006",
+     "qty": 2,
+     "price": 18.0
+    }
+   ],
+   "total": 216.5
+  },
+  {
+   "_id": "ord-0016",
+   "customer": "cust-004",
+   "status": "paid",
+   "placed_at": "2026-06-17T14:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1008",
+     "qty": 1,
+     "price": 21.0
+    }
+   ],
+   "total": 21.0
+  },
+  {
+   "_id": "ord-0017",
+   "customer": "cust-008",
+   "status": "paid",
+   "placed_at": "2026-07-18T15:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1003",
+     "qty": 2,
+     "price": 4.75
+    },
+    {
+     "sku": "SKU-1007",
+     "qty": 4,
+     "price": 27.5
+    }
+   ],
+   "total": 119.5
+  },
+  {
+   "_id": "ord-0018",
+   "customer": "cust-007",
+   "status": "shipped",
+   "placed_at": "2026-08-19T16:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1003",
+     "qty": 4,
+     "price": 4.75
+    }
+   ],
+   "total": 19.0
+  },
+  {
+   "_id": "ord-0019",
+   "customer": "cust-011",
+   "status": "cancelled",
+   "placed_at": "2026-09-20T17:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1005",
+     "qty": 2,
+     "price": 59.9
+    },
+    {
+     "sku": "SKU-1007",
+     "qty": 3,
+     "price": 27.5
+    },
+    {
+     "sku": "SKU-1007",
+     "qty": 3,
+     "price": 27.5
+    }
+   ],
+   "total": 284.8
+  },
+  {
+   "_id": "ord-0020",
+   "customer": "cust-003",
+   "status": "open",
+   "placed_at": "2026-10-21T08:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1004",
+     "qty": 2,
+     "price": 129.0
+    },
+    {
+     "sku": "SKU-1002",
+     "qty": 2,
+     "price": 31.0
+    }
+   ],
+   "total": 320.0
+  },
+  {
+   "_id": "ord-0021",
+   "customer": "cust-008",
+   "status": "paid",
+   "placed_at": "2026-11-22T09:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1004",
+     "qty": 1,
+     "price": 129.0
+    }
+   ],
+   "total": 129.0,
+   "coupon": "WELCOME10"
+  },
+  {
+   "_id": "ord-0022",
+   "customer": "cust-009",
+   "status": "paid",
+   "placed_at": "2026-01-23T10:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1003",
+     "qty": 3,
+     "price": 4.75
+    },
+    {
+     "sku": "SKU-1005",
+     "qty": 1,
+     "price": 59.9
+    },
+    {
+     "sku": "SKU-1003",
+     "qty": 4,
+     "price": 4.75
+    }
+   ],
+   "total": 93.15
+  },
+  {
+   "_id": "ord-0023",
+   "customer": "cust-011",
+   "status": "shipped",
+   "placed_at": "2026-02-24T11:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1006",
+     "qty": 2,
+     "price": 18.0
+    },
+    {
+     "sku": "SKU-1001",
+     "qty": 4,
+     "price": 24.5
+    }
+   ],
+   "total": 134.0
+  },
+  {
+   "_id": "ord-0024",
+   "customer": "cust-011",
+   "status": "cancelled",
+   "placed_at": "2026-03-25T12:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1007",
+     "qty": 4,
+     "price": 27.5
+    },
+    {
+     "sku": "SKU-1007",
+     "qty": 4,
+     "price": 27.5
+    },
+    {
+     "sku": "SKU-1002",
+     "qty": 4,
+     "price": 31.0
+    }
+   ],
+   "total": 344.0
+  },
+  {
+   "_id": "ord-0025",
+   "customer": "cust-008",
+   "status": "open",
+   "placed_at": "2026-04-26T13:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1001",
+     "qty": 2,
+     "price": 24.5
+    },
+    {
+     "sku": "SKU-1002",
+     "qty": 2,
+     "price": 31.0
+    }
+   ],
+   "total": 111.0
+  },
+  {
+   "_id": "ord-0026",
+   "customer": "cust-010",
+   "status": "paid",
+   "placed_at": "2026-05-27T14:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1002",
+     "qty": 3,
+     "price": 31.0
+    }
+   ],
+   "total": 93.0
+  },
+  {
+   "_id": "ord-0027",
+   "customer": "cust-010",
+   "status": "paid",
+   "placed_at": "2026-06-01T15:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1002",
+     "qty": 1,
+     "price": 31.0
+    }
+   ],
+   "total": 31.0
+  },
+  {
+   "_id": "ord-0028",
+   "customer": "cust-010",
+   "status": "shipped",
+   "placed_at": "2026-07-02T16:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1002",
+     "qty": 3,
+     "price": 31.0
+    }
+   ],
+   "total": 93.0,
+   "coupon": "WELCOME10"
+  },
+  {
+   "_id": "ord-0029",
+   "customer": "cust-010",
+   "status": "cancelled",
+   "placed_at": "2026-08-03T17:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1002",
+     "qty": 2,
+     "price": 31.0
+    }
+   ],
+   "total": 62.0
+  },
+  {
+   "_id": "ord-0030",
+   "customer": "cust-008",
+   "status": "open",
+   "placed_at": "2026-09-04T08:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1003",
+     "qty": 3,
+     "price": 4.75
+    },
+    {
+     "sku": "SKU-1006",
+     "qty": 3,
+     "price": 18.0
+    }
+   ],
+   "total": 68.25
+  },
+  {
+   "_id": "ord-0031",
+   "customer": "cust-008",
+   "status": "paid",
+   "placed_at": "2026-10-05T09:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1002",
+     "qty": 4,
+     "price": 31.0
+    }
+   ],
+   "total": 124.0
+  },
+  {
+   "_id": "ord-0032",
+   "customer": "cust-002",
+   "status": "paid",
+   "placed_at": "2026-11-06T10:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1008",
+     "qty": 3,
+     "price": 21.0
+    },
+    {
+     "sku": "SKU-1002",
+     "qty": 2,
+     "price": 31.0
+    }
+   ],
+   "total": 125.0
+  },
+  {
+   "_id": "ord-0033",
+   "customer": "cust-009",
+   "status": "shipped",
+   "placed_at": "2026-01-07T11:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1006",
+     "qty": 3,
+     "price": 18.0
+    },
+    {
+     "sku": "SKU-1008",
+     "qty": 2,
+     "price": 21.0
+    },
+    {
+     "sku": "SKU-1001",
+     "qty": 2,
+     "price": 24.5
+    }
+   ],
+   "total": 145.0
+  },
+  {
+   "_id": "ord-0034",
+   "customer": "cust-012",
+   "status": "cancelled",
+   "placed_at": "2026-02-08T12:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1003",
+     "qty": 1,
+     "price": 4.75
+    },
+    {
+     "sku": "SKU-1005",
+     "qty": 1,
+     "price": 59.9
+    }
+   ],
+   "total": 64.65
+  },
+  {
+   "_id": "ord-0035",
+   "customer": "cust-009",
+   "status": "open",
+   "placed_at": "2026-03-09T13:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1006",
+     "qty": 2,
+     "price": 18.0
+    },
+    {
+     "sku": "SKU-1006",
+     "qty": 2,
+     "price": 18.0
+    }
+   ],
+   "total": 72.0,
+   "coupon": "WELCOME10"
+  },
+  {
+   "_id": "ord-0036",
+   "customer": "cust-004",
+   "status": "paid",
+   "placed_at": "2026-04-10T14:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1006",
+     "qty": 2,
+     "price": 18.0
+    },
+    {
+     "sku": "SKU-1004",
+     "qty": 2,
+     "price": 129.0
+    },
+    {
+     "sku": "SKU-1007",
+     "qty": 2,
+     "price": 27.5
+    }
+   ],
+   "total": 349.0
+  },
+  {
+   "_id": "ord-0037",
+   "customer": "cust-005",
+   "status": "paid",
+   "placed_at": "2026-05-11T15:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1008",
+     "qty": 3,
+     "price": 21.0
+    },
+    {
+     "sku": "SKU-1001",
+     "qty": 1,
+     "price": 24.5
+    },
+    {
+     "sku": "SKU-1005",
+     "qty": 4,
+     "price": 59.9
+    }
+   ],
+   "total": 327.1
+  },
+  {
+   "_id": "ord-0038",
+   "customer": "cust-012",
+   "status": "shipped",
+   "placed_at": "2026-06-12T16:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1006",
+     "qty": 4,
+     "price": 18.0
+    }
+   ],
+   "total": 72.0
+  },
+  {
+   "_id": "ord-0039",
+   "customer": "cust-004",
+   "status": "cancelled",
+   "placed_at": "2026-07-13T17:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1006",
+     "qty": 1,
+     "price": 18.0
+    },
+    {
+     "sku": "SKU-1004",
+     "qty": 1,
+     "price": 129.0
+    }
+   ],
+   "total": 147.0
+  },
+  {
+   "_id": "ord-0040",
+   "customer": "cust-010",
+   "status": "open",
+   "placed_at": "2026-08-14T08:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1004",
+     "qty": 3,
+     "price": 129.0
+    },
+    {
+     "sku": "SKU-1004",
+     "qty": 4,
+     "price": 129.0
+    }
+   ],
+   "total": 903.0
+  },
+  {
+   "_id": "ord-0041",
+   "customer": "cust-012",
+   "status": "paid",
+   "placed_at": "2026-09-15T09:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1001",
+     "qty": 4,
+     "price": 24.5
+    },
+    {
+     "sku": "SKU-1006",
+     "qty": 1,
+     "price": 18.0
+    },
+    {
+     "sku": "SKU-1002",
+     "qty": 4,
+     "price": 31.0
+    }
+   ],
+   "total": 240.0
+  },
+  {
+   "_id": "ord-0042",
+   "customer": "cust-007",
+   "status": "paid",
+   "placed_at": "2026-10-16T10:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1008",
+     "qty": 2,
+     "price": 21.0
+    }
+   ],
+   "total": 42.0,
+   "coupon": "WELCOME10"
+  },
+  {
+   "_id": "ord-0043",
+   "customer": "cust-012",
+   "status": "shipped",
+   "placed_at": "2026-11-17T11:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1006",
+     "qty": 1,
+     "price": 18.0
+    },
+    {
+     "sku": "SKU-1007",
+     "qty": 4,
+     "price": 27.5
+    },
+    {
+     "sku": "SKU-1007",
+     "qty": 1,
+     "price": 27.5
+    }
+   ],
+   "total": 155.5
+  },
+  {
+   "_id": "ord-0044",
+   "customer": "cust-001",
+   "status": "cancelled",
+   "placed_at": "2026-01-18T12:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1003",
+     "qty": 2,
+     "price": 4.75
+    }
+   ],
+   "total": 9.5
+  },
+  {
+   "_id": "ord-0045",
+   "customer": "cust-010",
+   "status": "open",
+   "placed_at": "2026-02-19T13:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1008",
+     "qty": 2,
+     "price": 21.0
+    }
+   ],
+   "total": 42.0
+  },
+  {
+   "_id": "ord-0046",
+   "customer": "cust-012",
+   "status": "paid",
+   "placed_at": "2026-03-20T14:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1008",
+     "qty": 3,
+     "price": 21.0
+    },
+    {
+     "sku": "SKU-1003",
+     "qty": 2,
+     "price": 4.75
+    },
+    {
+     "sku": "SKU-1001",
+     "qty": 1,
+     "price": 24.5
+    }
+   ],
+   "total": 97.0
+  },
+  {
+   "_id": "ord-0047",
+   "customer": "cust-005",
+   "status": "paid",
+   "placed_at": "2026-04-21T15:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1002",
+     "qty": 2,
+     "price": 31.0
+    },
+    {
+     "sku": "SKU-1007",
+     "qty": 2,
+     "price": 27.5
+    },
+    {
+     "sku": "SKU-1004",
+     "qty": 1,
+     "price": 129.0
+    }
+   ],
+   "total": 246.0
+  },
+  {
+   "_id": "ord-0048",
+   "customer": "cust-010",
+   "status": "shipped",
+   "placed_at": "2026-05-22T16:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1005",
+     "qty": 2,
+     "price": 59.9
+    }
+   ],
+   "total": 119.8
+  },
+  {
+   "_id": "ord-0049",
+   "customer": "cust-012",
+   "status": "cancelled",
+   "placed_at": "2026-06-23T17:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1005",
+     "qty": 4,
+     "price": 59.9
+    },
+    {
+     "sku": "SKU-1003",
+     "qty": 1,
+     "price": 4.75
+    }
+   ],
+   "total": 244.35,
+   "coupon": "WELCOME10"
+  },
+  {
+   "_id": "ord-0050",
+   "customer": "cust-009",
+   "status": "open",
+   "placed_at": "2026-07-24T08:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1008",
+     "qty": 4,
+     "price": 21.0
+    },
+    {
+     "sku": "SKU-1003",
+     "qty": 2,
+     "price": 4.75
+    }
+   ],
+   "total": 93.5
+  },
+  {
+   "_id": "ord-0051",
+   "customer": "cust-003",
+   "status": "paid",
+   "placed_at": "2026-08-25T09:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1001",
+     "qty": 4,
+     "price": 24.5
+    },
+    {
+     "sku": "SKU-1003",
+     "qty": 1,
+     "price": 4.75
+    },
+    {
+     "sku": "SKU-1003",
+     "qty": 2,
+     "price": 4.75
+    }
+   ],
+   "total": 112.25
+  },
+  {
+   "_id": "ord-0052",
+   "customer": "cust-002",
+   "status": "paid",
+   "placed_at": "2026-09-26T10:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1002",
+     "qty": 1,
+     "price": 31.0
+    },
+    {
+     "sku": "SKU-1006",
+     "qty": 4,
+     "price": 18.0
+    }
+   ],
+   "total": 103.0
+  },
+  {
+   "_id": "ord-0053",
+   "customer": "cust-009",
+   "status": "shipped",
+   "placed_at": "2026-10-27T11:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1001",
+     "qty": 2,
+     "price": 24.5
+    },
+    {
+     "sku": "SKU-1004",
+     "qty": 3,
+     "price": 129.0
+    },
+    {
+     "sku": "SKU-1001",
+     "qty": 1,
+     "price": 24.5
+    }
+   ],
+   "total": 460.5
+  },
+  {
+   "_id": "ord-0054",
+   "customer": "cust-010",
+   "status": "cancelled",
+   "placed_at": "2026-11-01T12:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1001",
+     "qty": 1,
+     "price": 24.5
+    },
+    {
+     "sku": "SKU-1008",
+     "qty": 3,
+     "price": 21.0
+    }
+   ],
+   "total": 87.5
+  },
+  {
+   "_id": "ord-0055",
+   "customer": "cust-009",
+   "status": "open",
+   "placed_at": "2026-01-02T13:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1004",
+     "qty": 3,
+     "price": 129.0
+    },
+    {
+     "sku": "SKU-1008",
+     "qty": 4,
+     "price": 21.0
+    },
+    {
+     "sku": "SKU-1004",
+     "qty": 3,
+     "price": 129.0
+    }
+   ],
+   "total": 858.0
+  },
+  {
+   "_id": "ord-0056",
+   "customer": "cust-007",
+   "status": "paid",
+   "placed_at": "2026-02-03T14:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1008",
+     "qty": 2,
+     "price": 21.0
+    }
+   ],
+   "total": 42.0,
+   "coupon": "WELCOME10"
+  },
+  {
+   "_id": "ord-0057",
+   "customer": "cust-006",
+   "status": "paid",
+   "placed_at": "2026-03-04T15:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1007",
+     "qty": 4,
+     "price": 27.5
+    }
+   ],
+   "total": 110.0
+  },
+  {
+   "_id": "ord-0058",
+   "customer": "cust-002",
+   "status": "shipped",
+   "placed_at": "2026-04-05T16:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1004",
+     "qty": 4,
+     "price": 129.0
+    }
+   ],
+   "total": 516.0
+  },
+  {
+   "_id": "ord-0059",
+   "customer": "cust-003",
+   "status": "cancelled",
+   "placed_at": "2026-05-06T17:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1005",
+     "qty": 1,
+     "price": 59.9
+    }
+   ],
+   "total": 59.9
+  },
+  {
+   "_id": "ord-0060",
+   "customer": "cust-012",
+   "status": "open",
+   "placed_at": "2026-06-07T08:15:00Z",
+   "lines": [
+    {
+     "sku": "SKU-1006",
+     "qty": 2,
+     "price": 18.0
+    },
+    {
+     "sku": "SKU-1005",
+     "qty": 2,
+     "price": 59.9
+    },
+    {
+     "sku": "SKU-1008",
+     "qty": 2,
+     "price": 21.0
+    }
+   ],
+   "total": 197.8
+  },
+  {
+   "_id": "A-0001",
+   "customer": "cust-001",
+   "status": "paid",
+   "placed_at": "2025-12-30T10:00:00Z",
+   "lines": [],
+   "total": 0,
+   "note": "upper-case id, sorts before the design documents"
+  }
+ ]
+}

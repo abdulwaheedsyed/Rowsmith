@@ -116,6 +116,8 @@ func newConverter(srcEngine, dstEngine string, sk, dk canon) conv {
 		return func(v any) (any, error) { return v, nil }
 	}
 	toMongo := dstEngine == MongoDB
+	toCouch := dstEngine == CouchDB
+	toDoc := toMongo || toCouch
 	return func(v any) (any, error) {
 		v = unwrap(v)
 		if v == nil {
@@ -126,12 +128,12 @@ func newConverter(srcEngine, dstEngine string, sk, dk canon) conv {
 				return nil, errShapeTooLarge
 			}
 			raw, _ := json.Marshal(m["$geo"])
-			if dk.T == "geometry" || toMongo {
+			if dk.T == "geometry" || toDoc {
 				return map[string]any{"$geo": json.RawMessage(raw)}, nil
 			}
 			return string(raw), nil
 		}
-		if toMongo {
+		if toDoc {
 			switch v.(type) {
 			case driver.Doc, []any:
 				return v, nil // documents and arrays go in as they are, fields in order
@@ -146,7 +148,7 @@ func newConverter(srcEngine, dstEngine string, sk, dk canon) conv {
 				raw, ok = []byte(s), true
 			}
 			if ok {
-				if dk.T == "geometry" || toMongo {
+				if dk.T == "geometry" || toDoc {
 					return map[string]any{"$geo": json.RawMessage(raw)}, nil
 				}
 				return string(raw), nil
@@ -186,6 +188,11 @@ func newConverter(srcEngine, dstEngine string, sk, dk canon) conv {
 			}
 			return v, nil
 		case "array":
+			if s, ok := v.(string); ok && toCouch && strings.HasPrefix(s, "{") {
+				if arr, err := pgArray(s); err == nil {
+					return arr, nil // a JSON array
+				}
+			}
 			return v, nil // a PostgreSQL array column takes its own literal
 		case "json", "object":
 			if s, ok := v.(string); ok && sk.T == "array" && strings.HasPrefix(s, "{") {
@@ -213,6 +220,12 @@ func newConverter(srcEngine, dstEngine string, sk, dk canon) conv {
 			switch {
 			case toMongo:
 				return t.UTC().Format("2006-01-02T15:04:05.999999Z07:00"), nil
+			case toCouch && dk.T == "date":
+				return t.Format("2006-01-02"), nil
+			case toCouch && (hasOffset || dk.T == "timestamptz"):
+				return t.UTC().Format("2006-01-02T15:04:05.999999Z07:00"), nil
+			case toCouch:
+				return t.Format("2006-01-02T15:04:05.999999"), nil
 			case dk.T == "date":
 				return t.Format("2006-01-02"), nil
 			case dk.T == "timestamptz":

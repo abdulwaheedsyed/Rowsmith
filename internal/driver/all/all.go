@@ -5,6 +5,7 @@ import (
 	_ "rowsmith/internal/driver/bigquery"
 	_ "rowsmith/internal/driver/cassandra"
 	_ "rowsmith/internal/driver/clickhouse"
+	_ "rowsmith/internal/driver/couchdb"
 	_ "rowsmith/internal/driver/databricks"
 	_ "rowsmith/internal/driver/dynamodb"
 	_ "rowsmith/internal/driver/elastic"

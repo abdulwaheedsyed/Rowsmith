@@ -191,7 +191,7 @@ export function StructureTab({ tab, conn }: { tab: Tab; conn: Connection }) {
             <Button size="sm" variant="ghost" onClick={() => newQueryTab(conn, { sql: t.ddl!, database: ref.database, schema: ref.schema, title: `DDL ${ref.name}` })}><FileCode2 /> Open in editor</Button>
           </div>
           <div className="ddlbox">
-            <SqlEditor value={t.ddl} onChange={() => {}} readOnly dialect={drv?.dialect} driverId={conn.driver} language={drv?.caps.documents ? "mongo" : "sql"} />
+            <SqlEditor value={t.ddl} onChange={() => {}} readOnly dialect={drv?.dialect} driverId={conn.driver} language={drv?.dialect === "mongodb" ? "mongo" : "sql"} />
           </div>
         </section>
       )}

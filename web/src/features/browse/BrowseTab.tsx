@@ -8,7 +8,7 @@ import {
 import { ApiError, post } from "../../lib/api";
 import { useDescribe, useDriver, qualified } from "../../lib/queries";
 import { useWorkspace, toast, type Tab } from "../../lib/store";
-import type { BrowseRequest, Cell, Connection, Filter, Result, RowEdit, Sort, Table, Column } from "../../lib/types";
+import { levelNames, type BrowseRequest, type Cell, type Connection, type Filter, type Result, type RowEdit, type Sort, type Table, type Column } from "../../lib/types";
 import { cellText, csvEscape, int } from "../../lib/format";
 import { Alert, Button, Dialog, Empty, Menu, MenuContent, MenuItem, MenuSep, MenuTrigger, Spinner, Tip } from "../../components/ui";
 import { openExport, openImport } from "../transfer/store";
@@ -233,6 +233,11 @@ export function BrowseTab({ tab, conn, active }: { tab: Tab; conn: Connection; a
   // Keys of a key-value store: strings and JSON documents hold one value, so they take no new rows.
   const keys = !!drv?.caps.keys;
   const oneValue = keys && (kind === "string" || kind === "ReJSON-RL");
+  const L = levelNames(drv);
+  const couch = drv?.dialect === "couchdb";
+  // A CouchDB view is read by key ranges: it takes filters on its key only.
+  const keyOnly = couch && kind === "view";
+  const cond = whereHint(drv?.dialect, !!drv?.caps.documents);
   const expires = keys ? table?.options?.Expires : undefined;
   const pendingCount = edits.updates.size + edits.inserts.length + edits.deletes.size;
 
@@ -413,13 +418,15 @@ export function BrowseTab({ tab, conn, active }: { tab: Tab; conn: Connection; a
           </Tip>
         )}
         <span className="spacer" />
-        <label className="browse__search">
-          <Search />
-          <input className="input" placeholder="Search rows" value={searchDraft} onChange={(e) => setSearchDraft(e.target.value)} aria-label="Search rows" />
-          {searchDraft && <button className="browse__clear" aria-label="Clear search" onClick={() => { setSearchDraft(""); patchState({ search: "" }); }}><X /></button>}
-        </label>
-        {(drv?.caps.sql || drv?.caps.documents) && (
-          <Tip label={drv?.caps.documents ? "Query filter (shell syntax)" : "Raw WHERE condition"}>
+        {!keyOnly && (
+          <label className="browse__search">
+            <Search />
+            <input className="input" placeholder="Search rows" value={searchDraft} onChange={(e) => setSearchDraft(e.target.value)} aria-label="Search rows" />
+            {searchDraft && <button className="browse__clear" aria-label="Clear search" onClick={() => { setSearchDraft(""); patchState({ search: "" }); }}><X /></button>}
+          </label>
+        )}
+        {(drv?.caps.sql || drv?.caps.documents) && !keyOnly && (
+          <Tip label={cond.tip}>
             <Button size="sm" variant={showWhere ? "default" : "ghost"} icon onClick={() => setShowWhere(!showWhere)} aria-label="Raw condition"><Code2 /></Button>
           </Tip>
         )}
@@ -442,7 +449,7 @@ export function BrowseTab({ tab, conn, active }: { tab: Tab; conn: Connection; a
               hint={count.data ? `${count.data.exact ? "" : "≈"}${int(count.data.rows)}` : undefined}>
               Export {st.filters.length || st.search || st.where ? "matching" : "all"} rows…
             </MenuItem>
-            {canImport && <MenuItem icon={<FileUp />} onSelect={() => openImport(conn, { kind: "table", ref })}>Import into this table…</MenuItem>}
+            {canImport && <MenuItem icon={<FileUp />} onSelect={() => openImport(conn, { kind: "table", ref })}>Import into this {L.table}…</MenuItem>}
             <MenuSep />
             <MenuItem onSelect={() => exportLoaded("csv")} hint={`${int(displayRows.length)} rows`}>Loaded rows as CSV</MenuItem>
             <MenuItem onSelect={() => exportLoaded("json")} hint={`${int(displayRows.length)} rows`}>Loaded rows as JSON</MenuItem>
@@ -457,9 +464,11 @@ export function BrowseTab({ tab, conn, active }: { tab: Tab; conn: Connection; a
             {canDDL && (
               <>
                 <MenuSep />
-                {kind === "table" && <MenuItem icon={<Scissors />} danger onSelect={() => setDdl("truncate")}>Empty table…</MenuItem>}
+                {kind === "table" && !couch && <MenuItem icon={<Scissors />} danger onSelect={() => setDdl("truncate")}>Empty {L.table}…</MenuItem>}
                 {keys && <MenuItem icon={<Timer />} onSelect={() => setExpiry(true)}>Set expiry…</MenuItem>}
-                <MenuItem icon={<Trash2 />} danger onSelect={() => setDdl("drop")}>{keys ? "Delete key…" : `Drop ${kind.replace("_", " ")}…`}</MenuItem>
+                {kind !== "system" && (
+                  <MenuItem icon={<Trash2 />} danger onSelect={() => setDdl("drop")}>{keys ? "Delete key…" : `Drop ${kind === "table" || kind === "collection" ? L.table : kind.replace("_", " ")}…`}</MenuItem>
+                )}
               </>
             )}
           </MenuContent>
@@ -477,9 +486,9 @@ export function BrowseTab({ tab, conn, active }: { tab: Tab; conn: Connection; a
       </div>
       {showWhere && (
         <form className="browse__where" onSubmit={(e) => { e.preventDefault(); patchState({ where: whereDraft }); }}>
-          <span className="mono browse__where-kw">{drv?.caps.documents ? "FILTER" : "WHERE"}</span>
+          <span className="mono browse__where-kw">{cond.keyword}</span>
           <input className="input input--mono" value={whereDraft} onChange={(e) => setWhereDraft(e.target.value)}
-            placeholder={drv?.caps.documents ? "{ status: 'paid', total: { $gt: 100 } }" : "total > 100 AND status = 'paid'"} spellCheck={false} />
+            placeholder={cond.placeholder} spellCheck={false} aria-label={cond.tip} />
           <Button size="sm" type="submit">Apply</Button>
           {st.where && <Button size="sm" variant="ghost" onClick={() => { setWhereDraft(""); patchState({ where: "" }); }}>Clear</Button>}
         </form>
@@ -811,3 +820,10 @@ function RowSheet({ cols, row, editable, onClose, onChange, onDelete }: { cols: 
 }
 
 
+
+/** The raw condition box: a SQL WHERE, a MongoDB filter or a CouchDB Mango selector. */
+function whereHint(dialect: string | undefined, documents: boolean) {
+  if (dialect === "couchdb") return { keyword: "SELECTOR", placeholder: `{"status": "paid", "total": {"$gt": 100}}`, tip: "Mango selector (JSON)" };
+  if (documents) return { keyword: "FILTER", placeholder: "{ status: 'paid', total: { $gt: 100 } }", tip: "Query filter (shell syntax)" };
+  return { keyword: "WHERE", placeholder: "total > 100 AND status = 'paid'", tip: "Raw WHERE condition" };
+}

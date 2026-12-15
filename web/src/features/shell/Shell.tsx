@@ -7,9 +7,9 @@ import {
   TerminalSquare, Table2, Lock, PanelLeftClose, PanelLeftOpen, Unplug, Pencil, CalendarClock, ArrowRightLeft, Info,
 } from "lucide-react";
 import { post, setCsrf } from "../../lib/api";
-import { useConnections, useOpenConnections, useServer } from "../../lib/queries";
+import { useConnections, useDriver, useOpenConnections, useServer } from "../../lib/queries";
 import { useUI, useWorkspace } from "../../lib/store";
-import type { Connection, Me } from "../../lib/types";
+import { levelNames, type Connection, type Me } from "../../lib/types";
 import { AnvilMark, Button, Env, Kbd, Menu, MenuContent, MenuItem, MenuLabel, MenuSep, MenuTrigger, Tip } from "../../components/ui";
 import { modKey } from "../../lib/format";
 import { Home } from "../home/Home";
@@ -352,6 +352,7 @@ function NavResizer() {
 function TopBar({ me, conn, onMenu }: { me: Me; conn?: Connection; onMenu(): void }) {
   const { setPaletteOpen, navOpen, setNavOpen } = useUI();
   const server = useServer(conn?.id);
+  const drv = useDriver(conn?.driver);
   const [location] = useLocation();
   let title: ReactNode = null;
   if (conn) {
@@ -385,7 +386,7 @@ function TopBar({ me, conn, onMenu }: { me: Me; conn?: Connection; onMenu(): voi
       <span className="spacer" />
       <button className="palette-trigger" onClick={() => setPaletteOpen(true)} aria-label="Search and commands">
         <Search />
-        <span className="palette-trigger__text">{conn ? "Jump to a table, run a command…" : "Search connections and commands…"}</span>
+        <span className="palette-trigger__text">{conn ? `Jump to ${levelNames(drv).aTable}, run a command…` : "Search connections and commands…"}</span>
         <span className="palette-trigger__keys"><Kbd>{modKey()}</Kbd><Kbd>K</Kbd></span>
       </button>
       {conn && (

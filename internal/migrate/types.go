@@ -34,7 +34,14 @@ const (
 	Elastic    = "elasticsearch"
 	Databricks = "databricks"
 	DynamoDB   = "dynamodb"
+	CouchDB    = "couchdb"
 )
+
+// docStore says whether an engine keeps schemaless documents: tables
+// become collections or databases of documents with an _id, fields outside
+// the sampled ones travel in the "…" column, and the target's types come
+// from the source rather than from the new, empty target.
+func docStore(engine string) bool { return engine == MongoDB || engine == CouchDB }
 
 // compatible are the servers that speak another engine's dialect without all
 // of it (spatial types, extensions, index methods, routines).
@@ -586,6 +593,8 @@ func canonOf(engine string, c driver.Column) canon {
 		return elasticCanon(k, base)
 	case DynamoDB:
 		return dynamoCanon(k, base)
+	case CouchDB:
+		return couchdbCanon(k, base)
 	case Databricks:
 		return databricksCanon(k, c, base)
 	case MongoDB:
@@ -785,6 +794,8 @@ func typeFor(t target, k canon, u use) mapped {
 		elasticType(k, &m)
 	case DynamoDB:
 		dynamoType(k, &m)
+	case CouchDB:
+		couchdbType(k, &m)
 	case Databricks:
 		databricksType(k, &m)
 	case MongoDB:
@@ -2052,6 +2063,71 @@ func dynamoType(k canon, m *mapped) {
 		m.note(false, "stored as ISO 8601 text")
 	default:
 		m.Type, m.Canon.T = "S", "text"
+	}
+}
+
+// couchdbCanon reads the JSON types Rowsmith infers from sampled CouchDB
+// documents.
+func couchdbCanon(k canon, base string) canon {
+	switch base {
+	case "string":
+		k.T = "text"
+	case "integer":
+		k.T, k.Bits = "int", 64
+	case "number":
+		k.T, k.Bits = "float", 64
+	case "boolean":
+		k.T = "bool"
+	case "object", "array":
+		k.T = "object"
+	default:
+		k.T, k.Note = "object", "fields with mixed types are copied as JSON"
+	}
+	return k
+}
+
+// couchdbTypeName is the JSON type a value of this kind is written as.
+func couchdbTypeName(k canon) string {
+	switch k.T {
+	case "bool":
+		return "boolean"
+	case "int":
+		return "integer"
+	case "decimal", "float":
+		return "number"
+	case "json", "object":
+		return "object"
+	case "array":
+		return "array"
+	case "geometry":
+		return "object"
+	}
+	return "string"
+}
+
+// couchdbType writes the JSON type each field will hold; CouchDB keeps no
+// types, so these only guide the copy.
+func couchdbType(k canon, m *mapped) {
+	m.Type = couchdbTypeName(k)
+	m.Canon = canon{T: map[string]string{"boolean": "bool", "integer": "int", "number": "float", "object": "object", "array": "object", "string": "text"}[m.Type], Bits: 64, P: -1, S: -1, N: -1, Frac: -1}
+	switch k.T {
+	case "decimal":
+		if k.P < 0 || k.P > 15 || k.S > 15 {
+			m.note(true, "stored as a JSON number, which keeps about 15 significant digits")
+		}
+	case "int":
+		if k.Bits == 64 && k.Unsigned {
+			m.note(true, "JSON numbers beyond 2^53 may lose precision in other clients")
+		}
+	case "date", "datetime", "timestamptz", "time", "interval":
+		m.note(false, "stored as ISO 8601 text")
+	case "binary", "varbinary", "blob":
+		m.note(false, "stored as base64 text")
+	case "geometry":
+		m.note(false, "shapes are stored as GeoJSON objects")
+		if k.SRID != 0 && k.SRID != 4326 {
+			m.note(true, "GeoJSON coordinates are in WGS 84 (SRID 4326); they are copied as they are")
+		}
 	}
 }
 

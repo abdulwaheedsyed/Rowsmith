@@ -201,6 +201,8 @@ func BuildPlan(ctx context.Context, src, dst Endpoint, opts Options) (*Plan, err
 			p.Skipped = append(p.Skipped, ObjectNote{o.Name, o.Kind, "created by the " + o.Extension + " extension"})
 		case o.Kind == "table" || o.Kind == "partitioned_table" || o.Kind == "collection" || o.Kind == "timeseries":
 			tables = append(tables, o)
+		case o.Kind == "system":
+			p.Skipped = append(p.Skipped, ObjectNote{o.Name, o.Kind, "a system database of the server"})
 		case o.OwnedBy != "":
 			// Sequences behind identity and serial columns come with the column.
 		case p.SameEngine && (o.Kind == "type" || o.Kind == "sequence"):
@@ -423,28 +425,35 @@ func planTable(src, dst Endpoint, t target, st *driver.Table, opts Options, name
 				cp.Comment = c.Comment
 			}
 		}
-		if dEng == MongoDB {
+		if docStore(dEng) {
 			cp.Nullable = true
 			if len(st.PrimaryKey) == 1 && st.PrimaryKey[0] == c.Name && c.Name != "_id" {
 				cp.Target = "_id"
 				cp.Notes = append(cp.Notes, "becomes the document _id")
+				if dEng == CouchDB && k.T != "text" && k.T != "varchar" && k.T != "char" && k.T != "uuid" {
+					cp.Notes = append(cp.Notes, "as text: a CouchDB _id is a string")
+				}
 			}
+		}
+		if sEng == CouchDB && c.Name == "_rev" {
+			cp.Include = false
+			cp.Notes = append(cp.Notes, "CouchDB's revision; the target assigns its own")
 		}
 		if dEng == Oracle && !same && !cp.Nullable && emptyIsNull(k) && !slices.Contains(st.PrimaryKey, c.Name) {
 			cp.Nullable = true
 			cp.Notes = append(cp.Notes, "allows NULL: Oracle stores empty values as NULL")
 		}
-		if sEng == MongoDB && dEng != MongoDB && c.Name == "_id" && !colNames["id"] {
+		if docStore(sEng) && !docStore(dEng) && c.Name == "_id" && !colNames["id"] {
 			cp.Target = applyCase("id", opts.NameCase)
 		}
 		tp.Columns = append(tp.Columns, cp)
 	}
-	if sEng == MongoDB && dEng != MongoDB {
+	if docStore(sEng) && !docStore(dEng) {
 		m := typeFor(t, canon{T: "object"}, use{})
 		tp.Columns = append(tp.Columns, &ColumnPlan{Source: MongoExtra, SourceType: "other fields", Target: applyCase("_extra", opts.NameCase),
 			Type: m.Type, Nullable: true, Include: true, Notes: []string{"fields that were not in the sampled documents, as JSON"}})
 	}
-	if sEng == MongoDB && dEng == MongoDB {
+	if docStore(sEng) && docStore(dEng) {
 		tp.Columns = append(tp.Columns, &ColumnPlan{Source: MongoExtra, SourceType: "other fields", Target: MongoExtra, Type: "object",
 			Nullable: true, Include: true, Notes: []string{"fields that were not in the sampled documents are copied as they are"}})
 	}
@@ -452,6 +461,19 @@ func planTable(src, dst Endpoint, t target, st *driver.Table, opts Options, name
 		tp.PrimaryKey = []string{}
 		if len(st.ForeignKeys) > 0 {
 			tp.Notes = append(tp.Notes, "foreign keys have no MongoDB equivalent and were left out")
+		}
+	}
+	if dEng == CouchDB {
+		tp.Target = couchName(tp.Target)
+		if len(tp.PrimaryKey) > 1 {
+			tp.Notes = append(tp.Notes, "a document has one _id, so the primary key of several columns was left out; the documents get generated ids")
+		}
+		tp.PrimaryKey = []string{}
+		if len(st.ForeignKeys) > 0 && !same {
+			tp.Notes = append(tp.Notes, "foreign keys have no CouchDB equivalent and were left out")
+		}
+		if same {
+			tp.Notes = append(tp.Notes, "design documents and their views are not copied: replicate the database for an exact copy")
 		}
 	}
 
@@ -570,8 +592,11 @@ func planTable(src, dst Endpoint, t target, st *driver.Table, opts Options, name
 		if ix.Where != "" && (!same || !design.PartialIndexes) {
 			ip.Include, ip.Note, ip.Where = false, "a partial index (WHERE "+ix.Where+"); create it on the target by hand", ""
 		}
-		if dEng == MongoDB && len(ix.Columns) == 1 && ix.Columns[0] == "_id" {
+		if docStore(dEng) && len(ix.Columns) == 1 && ix.Columns[0] == "_id" {
 			continue
+		}
+		if dEng == CouchDB && !same && ix.Unique {
+			ip.Unique, ip.Note = false, "a Mango index, which doesn't keep values unique"
 		}
 		if sEng == MongoDB && ix.Name == "_id_" {
 			continue
@@ -589,7 +614,7 @@ func planTable(src, dst Endpoint, t target, st *driver.Table, opts Options, name
 		}
 		tp.Indexes = append(tp.Indexes, ip)
 	}
-	if dEng != MongoDB && dEng != Trino && family(dEng) != Cassandra && family(dEng) != Elastic && dEng != Databricks && dEng != DynamoDB && design.ForeignKeys {
+	if !docStore(dEng) && dEng != Trino && family(dEng) != Cassandra && family(dEng) != Elastic && dEng != Databricks && dEng != DynamoDB && design.ForeignKeys {
 		for _, fk := range st.ForeignKeys {
 			tp.ForeignKeys = append(tp.ForeignKeys, &FKPlan{
 				Name: uniqueNames(names, tp.Target, clipIdent(dEng, applyCase(fk.Name, opts.NameCase)), dEng), Columns: slices.Clone(fk.Columns),
@@ -672,3 +697,22 @@ func mustParam(t string) int { p, _ := typeParams(t); return p }
 
 // ErrNothing is returned when a plan copies no tables.
 var ErrNothing = errors.New("choose at least one table to migrate")
+
+// couchName makes a CouchDB database name: lower case, starting with a
+// letter, and only letters, digits and _ $ ( ) + - /.
+func couchName(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(s) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', strings.ContainsRune("_$()+-/", r):
+			b.WriteRune(r)
+		default:
+			b.WriteByte('_')
+		}
+	}
+	out := b.String()
+	if out == "" || out[0] < 'a' || out[0] > 'z' {
+		out = "t_" + out
+	}
+	return out
+}

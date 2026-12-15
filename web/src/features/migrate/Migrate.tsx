@@ -166,7 +166,10 @@ function PlanReview({ resp, src, dst, onChange, onBack, onReplan, replanning }: 
   const [typed, setTyped] = useState("");
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState("");
-  const toMongo = plan.targetEngine === "mongodb";
+  // Document stores keep no column types or foreign keys: values keep the source's types.
+  const schemaless = plan.targetEngine === "mongodb" || plan.targetEngine === "couchdb";
+  // What the target calls a table (a CouchDB database, a MongoDB collection).
+  const T = levelNames(useDriver(plan.targetEngine));
 
   const update = (fn: (p: Plan) => void) => {
     const next = structuredClone(plan);
@@ -246,21 +249,21 @@ function PlanReview({ resp, src, dst, onChange, onBack, onReplan, replanning }: 
 
       <section className="card pcard planopts">
         <div className="planopts__row">
-          <span className="planopts__label">When a table already exists</span>
-          <div className="segmented" role="group" aria-label="When a table already exists">
+          <span className="planopts__label">When {T.aTable} already exists</span>
+          <div className="segmented" role="group" aria-label={`When ${T.aTable} already exists`}>
             <button aria-pressed={plan.options.existing === "fail"} onClick={() => setOpt("existing", "fail")}>Stop</button>
             <button aria-pressed={plan.options.existing === "replace"} onClick={() => setOpt("existing", "replace")}>Replace it</button>
             <button aria-pressed={plan.options.existing === "keep"} onClick={() => setOpt("existing", "keep")}>Keep it</button>
           </div>
           {plan.options.existing === "keep" && (
-            <div className="segmented" role="group" aria-label="Rows in kept tables">
+            <div className="segmented" role="group" aria-label={`Rows in kept ${T.tables}`}>
               <button aria-pressed={plan.options.existingRows === "append"} onClick={() => setOpt("existingRows", "append")}>Add rows</button>
               <button aria-pressed={plan.options.existingRows === "replace"} onClick={() => setOpt("existingRows", "replace")}>Replace rows</button>
             </div>
           )}
-          {existing.length > 0 && <span className="planopts__hint"><TriangleAlert /> {existing.length} {existing.length === 1 ? "table exists" : "tables exist"} on the target</span>}
+          {existing.length > 0 && <span className="planopts__hint"><TriangleAlert /> {existing.length} {existing.length === 1 ? `${T.table} exists` : `${T.tables} exist`} on the target</span>}
         </div>
-        {!toMongo && (
+        {!schemaless && (
           <div className="planopts__row">
             <span className="planopts__label">Names</span>
             <div className="segmented" role="group" aria-label="Name case">
@@ -273,7 +276,7 @@ function PlanReview({ resp, src, dst, onChange, onBack, onReplan, replanning }: 
         <div className="planopts__row planopts__checks">
           <label className="check"><input type="checkbox" checked={plan.options.data} onChange={(e) => setOpt("data", e.target.checked)} /> Copy rows</label>
           <label className="check"><input type="checkbox" checked={plan.options.indexes} onChange={(e) => setOpt("indexes", e.target.checked)} /> Indexes</label>
-          {!toMongo && <label className="check"><input type="checkbox" checked={plan.options.foreignKeys} onChange={(e) => setOpt("foreignKeys", e.target.checked)} /> Foreign keys</label>}
+          {!schemaless && <label className="check"><input type="checkbox" checked={plan.options.foreignKeys} onChange={(e) => setOpt("foreignKeys", e.target.checked)} /> Foreign keys</label>}
           {plan.sameEngine && (
             <label className="check"><input type="checkbox" checked={plan.options.objects} disabled={replanning}
               onChange={(e) => onReplan({ ...plan.options, objects: e.target.checked })} /> Views, routines and triggers</label>
@@ -341,13 +344,13 @@ function PlanReview({ resp, src, dst, onChange, onBack, onReplan, replanning }: 
       </div>
 
       <Dialog open={!!preview} onOpenChange={(o) => !o && setPreview(null)} title={`SQL for ${preview?.table ?? ""}`} width="wide"
-        description="What Rowsmith runs on the target: the table first, then its indexes and keys once the rows are in.">
+        description={`What Rowsmith runs on the target: the ${T.table} first, then its indexes and keys once the rows are in.`}>
         {preview?.error ? <Alert kind="danger">{preview.error}</Alert> : !preview?.statements ? <Spinner /> : (
           <pre className="plansql">{preview.statements.map((s, i) => <Fragment key={i}>{highlightSQL(s)}{";\n\n"}</Fragment>)}</pre>
         )}
       </Dialog>
       <Dialog open={!!confirm} onOpenChange={(o) => !o && setConfirm(null)} title="Confirm the migration"
-        description={confirm?.production ? `${confirm.name} is a production connection.` : "Existing tables on the target will be dropped and created again."}
+        description={confirm?.production ? `${confirm.name} is a production connection.` : `Existing ${T.tables} on the target will be dropped and created again.`}
         footer={<><Button onClick={() => setConfirm(null)}>Cancel</Button><Button variant="danger" disabled={typed !== confirm?.name} loading={starting} onClick={() => { const n = typed; setConfirm(null); start(n); }}>Start migration</Button></>}>
         <p className="muted">Type <b className="mono">{confirm?.name}</b> to continue.</p>
         <input className="input" value={typed} onChange={(e) => setTyped(e.target.value)} autoFocus aria-label="Target connection name" />
@@ -357,7 +360,8 @@ function PlanReview({ resp, src, dst, onChange, onBack, onReplan, replanning }: 
 }
 
 function TableDetail({ t, plan, onChange }: { t: TablePlan; plan: Plan; onChange(fn: (t: TablePlan) => void): void }) {
-  const toMongo = plan.targetEngine === "mongodb";
+  // Document stores keep no column types or foreign keys: values keep the source's types.
+  const schemaless = plan.targetEngine === "mongodb" || plan.targetEngine === "couchdb";
   return (
     <div className="ptable__detail">
       {t.notes.length > 0 && <ul className="ptable__notes">{t.notes.map((n) => <li key={n}><CircleAlert /> {n}</li>)}</ul>}
@@ -367,12 +371,12 @@ function TableDetail({ t, plan, onChange }: { t: TablePlan; plan: Plan; onChange
           <span>Source column</span>
           <span />
           <span>Target column</span>
-          {!toMongo && <span>Type</span>}
-          {!toMongo && <span className="pcols__null">Null</span>}
+          {!schemaless && <span>Type</span>}
+          {!schemaless && <span className="pcols__null">Null</span>}
           <span>Notes</span>
         </div>
         {t.columns.map((c, ci) => (
-          <ColumnRow key={c.source} c={c} pk={t.primaryKey.includes(c.source)} toMongo={toMongo} choices={plan.typeChoices}
+          <ColumnRow key={c.source} c={c} pk={t.primaryKey.includes(c.source)} schemaless={schemaless} choices={plan.typeChoices}
             onChange={(fn) => onChange((tt) => fn(tt.columns[ci]))} />
         ))}
       </div>
@@ -402,7 +406,7 @@ function TableDetail({ t, plan, onChange }: { t: TablePlan; plan: Plan; onChange
   );
 }
 
-function ColumnRow({ c, pk, toMongo, choices, onChange }: { c: ColumnPlan; pk: boolean; toMongo: boolean; choices: string[]; onChange(fn: (c: ColumnPlan) => void): void }) {
+function ColumnRow({ c, pk, schemaless, choices, onChange }: { c: ColumnPlan; pk: boolean; schemaless: boolean; choices: string[]; onChange(fn: (c: ColumnPlan) => void): void }) {
   const list = `types-${choices.length}`;
   return (
     <div className={`pcol ${c.include ? "" : "is-off"} ${c.lossy ? "is-lossy" : ""}`} role="row">
@@ -411,7 +415,7 @@ function ColumnRow({ c, pk, toMongo, choices, onChange }: { c: ColumnPlan; pk: b
       <span className="pcol__src"><span className="mono">{c.source}</span>{pk && <span className="pbadge">key</span>}<span className="faint mono pcol__type">{c.sourceType}</span></span>
       <ArrowRight className="pcol__arrow" />
       <input className="input input--mono" value={c.target} onChange={(e) => onChange((x) => { x.target = e.target.value; })} disabled={!c.include} aria-label={`Target name for ${c.source}`} />
-      {!toMongo && (
+      {!schemaless && (
         <>
           <input className="input input--mono" value={c.type} list={list} onChange={(e) => onChange((x) => { x.type = e.target.value; x.lossy = false; })} disabled={!c.include} aria-label={`Type for ${c.source}`} spellCheck={false} />
           <datalist id={list}>{choices.map((t) => <option key={t} value={t} />)}</datalist>

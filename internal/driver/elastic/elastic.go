@@ -71,6 +71,7 @@ func (d esDriver) Info() driver.Info {
 		Fields: fields,
 		Caps:   driver.Caps{EditRows: true, DDL: true, Explain: true, Processes: true, Variables: true},
 		Kinds:  kinds, Types: fieldTypes,
+		Levels: &driver.Levels{Table: "index"},
 		Design: &driver.TableDesign{
 			Columns: true, PrimaryKey: true,
 			Options: []driver.Field{

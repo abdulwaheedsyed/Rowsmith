@@ -529,6 +529,67 @@ def main():
     stream(c, did, 'DeleteTable {"TableName": "stores"}\n\nDeleteTable {"TableName": "categories"}', confirm=True)
     stream(c, conns["postgres"], "DROP SCHEMA smoke_ddb CASCADE", database="city", confirm=True)
 
+    # CouchDB: databases holding views and Mango indexes, Mango filters, edits checked against _rev, the HTTP console, migrations both ways.
+    _, cv = c.req("POST", "/api/connections", {"name": f"CouchDB {time.time_ns()}", "driver": "couchdb", "environment": "development",
+        "params": {"host": "couchdb", "auth": "basic", "user": "admin", "tls": "disable"}, "secrets": {"password": PW}}, 201)
+    cdb = cv["id"]
+    conns["couchdb"] = cdb
+    _, srv = c.req("GET", f"/api/c/{cdb}/server", expect=200)
+    _, objs = c.req("GET", f"/api/c/{cdb}/objects", expect=200)
+    kinds = {o["name"]: o["kind"] for o in objs}
+    assert kinds.get("orders") == "table" and kinds.get("_users") == "system" and kinds.get("events") == "table", kinds
+    _, inner = c.req("GET", f"/api/c/{cdb}/objects?db=orders", expect=200)
+    inside = {(o["kind"], o["name"]) for o in inner}
+    assert ("view", "reports/by_status") in inside and ("index", "idx-status/by-status") in inside and ("design", "_design/reports") in inside, inside
+    _, t = c.req("GET", f"/api/c/{cdb}/describe?name=orders&kind=table", expect=200)
+    assert t["columns"][0]["name"] == "_id" and t["rowEstimate"] == 61 and t["rowKey"] == ["_id", "_rev"], t
+    _, res = c.req("POST", f"/api/c/{cdb}/browse", {"ref": {"name": "orders", "kind": "table"}, "limit": 100,
+        "filters": [{"column": "status", "op": "=", "value": "paid"}], "sort": [{"column": "status"}, {"column": "placed_at"}]}, 200)
+    assert len(res["rows"]) == 25 and "_find" in res["sql"], res["sql"]
+    _, res = c.req("POST", f"/api/c/{cdb}/browse", {"ref": {"database": "orders", "name": "reports/by_status", "kind": "view"}, "limit": 10}, 200)
+    assert {r[0] for r in res["rows"]} == {"open", "paid", "shipped", "cancelled"}, res["rows"]
+    ok(f"couchdb: {srv['server']['product']} {srv['server']['version']}, {len(objs)} databases, {len(inner)} design documents, views and indexes in orders; Mango filters, grouped views")
+    stream(c, cdb, "DELETE /smoke_notes", confirm=True)
+    code, ev = stream(c, cdb, 'PUT /smoke_notes\n\nPUT /smoke_notes/n1\n{"body": "one"}', confirm=True)
+    errs = [e["error"]["message"] for e in ev if e["t"] == "stmtEnd" and e.get("error")]
+    assert not errs, errs
+    nref = {"name": "smoke_notes", "kind": "table"}
+    _, res = c.req("POST", f"/api/c/{cdb}/browse", {"ref": nref, "limit": 10}, 200)
+    rev = res["rows"][0][1]
+    c.req("POST", f"/api/c/{cdb}/edit", {"ref": nref, "edits": [{"op": "update", "key": {"_id": "n1", "_rev": rev}, "values": {"body": "uno"}},
+        {"op": "insert", "values": {"_id": "n2", "body": "dos"}}]}, 200)
+    code, er = c.req("POST", f"/api/c/{cdb}/edit", {"ref": nref, "edits": [{"op": "update", "key": {"_id": "n1", "_rev": rev}, "values": {"body": "lost"}}]})
+    assert code >= 400 and "modified by someone else" in json.dumps(er), (code, er)
+    code, ev = stream(c, cdb, 'GET /smoke_notes/_all_docs?include_docs=true\n\nPOST /orders/_find\n{"selector": {"status": "open"}, "fields": ["_id", "total"], "limit": 3}')
+    results = [e for e in ev if e["t"] == "rows"]
+    assert sorted(r[0] for r in results[0]["rows"]) == ["n1", "n2"] and len(results[1]["rows"]) == 3, results
+    code, body = stream(c, cdb, "DELETE /smoke_notes")
+    assert code == 409, body
+    stream(c, cdb, "DELETE /smoke_notes", confirm=True)
+    ok("couchdb edits checked against _rev (a stale one is refused), console requests as tables, deleting a database needs confirmation")
+    stream(c, cdb, "DELETE /stores\n\nDELETE /categories", confirm=True)
+    stream(c, conns["postgres"], "DROP SCHEMA IF EXISTS smoke_couch CASCADE;\nCREATE SCHEMA smoke_couch", database="city", confirm=True)
+    for src, dst, pick, label in (
+        ({"connectionId": conns["mysql"], "database": "shop"}, {"connectionId": cdb}, ("stores", "categories"), "MySQL -> CouchDB"),
+        ({"connectionId": cdb}, {"connectionId": conns["postgres"], "database": "city", "schema": "smoke_couch"}, ("orders", "customers"), "CouchDB -> PostgreSQL"),
+    ):
+        _, pr = c.req("POST", "/api/migrations/plan", {"source": src, "target": dst, "options": {"data": True, "indexes": True, "foreignKeys": True,
+            "verify": "contents", "existing": "fail", "existingRows": "append"}}, 200)
+        plan = pr["plan"]
+        for tp in plan["tables"]:
+            tp["include"] = tp["source"]["name"] in pick
+        _, m = c.req("POST", "/api/migrations", {"source": src, "target": dst, "plan": plan, "confirm": ""})
+        for _ in range(180):
+            _, st = c.req("GET", f"/api/migrations/{m['id']}", expect=200)
+            if st["progress"]["status"] not in ("running", "queued", "pending", "planning"):
+                break
+            time.sleep(1)
+        done = [(t["source"], t["status"], (t.get("verify") or {}).get("contents")) for t in st["progress"]["tables"]]
+        assert st["progress"]["status"] == "done" and all(x[1] == "done" and x[2] == "match" for x in done), (done, st["progress"])
+        ok(f"migration {label}: {done}")
+    stream(c, cdb, "DELETE /stores\n\nDELETE /categories", confirm=True)
+    stream(c, conns["postgres"], "DROP SCHEMA smoke_couch CASCADE", database="city", confirm=True)
+
     # Trino over the lake: Iceberg tables, plain Parquet and CSV files, and a migration into Iceberg.
     _, cv = c.req("POST", "/api/connections", {"name": f"Lake (Trino) {time.time_ns()}", "driver": "trino", "environment": "development",
         "params": {"host": "trino", "user": "rowsmith", "catalog": "iceberg", "schema": "shop", "tls": "disable"}, "secrets": {}}, 201)

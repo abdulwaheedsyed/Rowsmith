@@ -6,7 +6,7 @@ import { useMemo, useState } from "react";
 import { get } from "../../lib/api";
 import { useConnections, useObjects, useDriver } from "../../lib/queries";
 import { useUI, useWorkspace } from "../../lib/store";
-import type { Connection, Me, SavedQuery } from "../../lib/types";
+import { levelNames, type Connection, type Me, type SavedQuery } from "../../lib/types";
 import { compact } from "../../lib/format";
 import { go } from "../../lib/nav";
 import { Env, Kbd } from "../../components/ui";
@@ -65,7 +65,7 @@ export function CommandPalette({ me, conn, onNewConnection }: { me: Me; conn?: C
     fn();
   };
 
-  const browsable = useMemo(() => (objects.data ?? []).filter((o) => ["table", "view", "materialized_view", "partitioned_table", "foreign_table", "external_table", "collection", "timeseries"].includes(o.kind)), [objects.data]);
+  const browsable = useMemo(() => (objects.data ?? []).filter((o) => ["table", "system", "view", "materialized_view", "partitioned_table", "foreign_table", "external_table", "collection", "timeseries"].includes(o.kind)), [objects.data]);
   const isAdmin = me.user.role === "owner" || me.user.role === "admin";
   const ai = useAIStatus();
 
@@ -75,14 +75,14 @@ export function CommandPalette({ me, conn, onNewConnection }: { me: Me; conn?: C
         <RDialog.Overlay className="scrim scrim--palette" />
         <RDialog.Content className="palette" aria-label="Command palette">
           <RDialog.Title className="sr-only">Command palette</RDialog.Title>
-          <RDialog.Description className="sr-only">Search tables, connections and commands</RDialog.Description>
+          <RDialog.Description className="sr-only">Search {conn ? levelNames(drv).tables : "tables"}, connections and commands</RDialog.Description>
           <Command loop label="Command palette" filter={paletteFilter}>
             <div className="palette__input">
               <Command.Input value={search} onValueChange={setSearch} placeholder={conn ? `Search ${conn.name}…` : "Search connections and commands…"} autoFocus />
               <Kbd>esc</Kbd>
             </div>
             <Command.List className="palette__list">
-              <Command.Empty className="palette__empty">No matches. Try a table name, a connection, or “new query”.</Command.Empty>
+              <Command.Empty className="palette__empty">No matches. Try {conn ? levelNames(drv).aTable : "a table"} name, a connection, or “new query”.</Command.Empty>
 
               {conn && browsable.length > 0 && (
                 <Command.Group heading={`Tables & views${scope?.database ? ` · ${scope.database}${scope.schema ? "." + scope.schema : ""}` : ""}`}>
@@ -154,7 +154,7 @@ export function CommandPalette({ me, conn, onNewConnection }: { me: Me; conn?: C
                   )}
                   {drv?.design && conn.access !== "read" && !conn.readOnly && (
                     <Command.Item value="new table create table design structure" onSelect={run(() => openDesign(conn, { database: scope?.database, schema: scope?.schema }))}>
-                      <PencilRuler /> New {drv.caps.documents ? "collection" : "table"}
+                      <PencilRuler /> New {levelNames(drv).table}
                     </Command.Item>
                   )}
                   {drv?.caps.editRows && !drv.caps.keys && conn.access !== "read" && !conn.readOnly && (

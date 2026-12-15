@@ -1,0 +1,17 @@
+{
+ "_id": "_design/reports",
+ "language": "javascript",
+ "views": {
+  "by_status": {
+   "map": "function (doc) {\n  if (doc.status) emit(doc.status, doc.total);\n}",
+   "reduce": "_count"
+  },
+  "revenue_by_day": {
+   "map": "function (doc) {\n  if (doc.status === 'paid' || doc.status === 'shipped') emit(doc.placed_at.slice(0, 10), doc.total);\n}",
+   "reduce": "_sum"
+  },
+  "by_customer": {
+   "map": "function (doc) {\n  if (doc.customer) emit(doc.customer, {status: doc.status, total: doc.total});\n}"
+  }
+ }
+}

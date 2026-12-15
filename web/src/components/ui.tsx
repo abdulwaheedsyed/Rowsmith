@@ -293,6 +293,7 @@ const engines: Record<string, { mono: string; hue: string }> = {
   elasticsearch: { mono: "Es", hue: "#00a59c" },
   opensearch: { mono: "Os", hue: "#005eb8" },
   dynamodb: { mono: "Dy", hue: "#4d6bfe" },
+  couchdb: { mono: "Cd", hue: "#e42528" },
   valkey: { mono: "Vk", hue: "#3f9fa8" },
 };
 

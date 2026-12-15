@@ -47,7 +47,8 @@ export function DDLDialog({ conn, action, target, onClose, onDone }: { conn: Con
   const isDb = action === "drop_database";
   const isSchema = action === "drop_schema";
   const name = isDb ? target.database! : isSchema ? target.schema! : target.name;
-  const what = isDb ? L.db : isSchema ? L.schema : (target.kind ?? "object").replace("_", " ");
+  const kind = target.kind ?? "object";
+  const what = isDb ? L.db : isSchema ? L.schema : kind === "table" || kind === "collection" ? L.table : kind === "design" ? "design document" : kind.replace("_", " ");
   const startsHere = isDb && String((conn.params as Record<string, unknown>).database ?? "") === name;
   const pgFamily = ["postgres", "cockroachdb", "yugabytedb"].includes(conn.driver);
   const canCascade = (action === "drop" && pgFamily) || (isSchema && (pgFamily || conn.driver === "bigquery" || conn.driver === "snowflake" || conn.driver === "trino" || conn.driver === "databricks"));

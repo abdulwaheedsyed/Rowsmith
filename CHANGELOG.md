@@ -2,10 +2,15 @@
 
 The changes in each release of Rowsmith™. Versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a new minor version (0.2, 0.3) may change how something works; its notes say what to do when upgrading.
 
-## 0.7.1 - Unreleased
+## 0.8.0 - Unreleased
+
+### Engines
+
+- Apache CouchDB 3, signing in with a user and password, or with an IBM Cloud API key for IBM Cloudant, which speaks the same API: databases with their design documents, views and Mango indexes; a grid that pages through documents in `_id` order and turns filters, search and sorting into a Mango query; views as keys and values; edits checked against each document's `_rev`, so a document changed meanwhile is never overwritten; a console for CouchDB's HTTP API that lays replies out as tables; the structure editor for databases and Mango indexes; imports, exports, and migrations into and out of CouchDB.
 
 ### Changes
 
+- The navigator, the database overview, the search bar, the grid's menus, dialogs and the migration plan's target say index, collection or key instead of table for Elasticsearch, OpenSearch, MongoDB, Redis and Valkey, and database for CouchDB.
 - The structure diagram's own colours follow Rowsmith's theme when it differs from the system's. Its minimap shows the tables, and tables and relationships focused with the keyboard get a focus ring.
 
 ### Fixes

@@ -1,0 +1,76 @@
+{
+ "docs": [
+  {
+   "_id": "prod-001",
+   "sku": "SKU-1001",
+   "name": "Arabica beans 1kg",
+   "price": 24.5,
+   "category": "coffee",
+   "stock": 41,
+   "active": true
+  },
+  {
+   "_id": "prod-002",
+   "sku": "SKU-1002",
+   "name": "Ceramic pour-over",
+   "price": 31.0,
+   "category": "brewing",
+   "stock": 19,
+   "active": true
+  },
+  {
+   "_id": "prod-003",
+   "sku": "SKU-1003",
+   "name": "Paper filters x100",
+   "price": 4.75,
+   "category": "brewing",
+   "stock": 50,
+   "active": true
+  },
+  {
+   "_id": "prod-004",
+   "sku": "SKU-1004",
+   "name": "Burr grinder",
+   "price": 129.0,
+   "category": "equipment",
+   "stock": 6,
+   "active": true
+  },
+  {
+   "_id": "prod-005",
+   "sku": "SKU-1005",
+   "name": "Gooseneck kettle",
+   "price": 59.9,
+   "category": "equipment",
+   "stock": 9,
+   "active": true
+  },
+  {
+   "_id": "prod-006",
+   "sku": "SKU-1006",
+   "name": "Oolong tea 250g",
+   "price": 18.0,
+   "category": "tea",
+   "stock": 68,
+   "active": false
+  },
+  {
+   "_id": "prod-007",
+   "sku": "SKU-1007",
+   "name": "Matcha 100g",
+   "price": 27.5,
+   "category": "tea",
+   "stock": 12,
+   "active": true
+  },
+  {
+   "_id": "prod-008",
+   "sku": "SKU-1008",
+   "name": "Travel mug",
+   "price": 21.0,
+   "category": "accessories",
+   "stock": 46,
+   "active": true
+  }
+ ]
+}

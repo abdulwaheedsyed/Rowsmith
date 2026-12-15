@@ -38,6 +38,7 @@ func (mongoDriver) Info() driver.Info {
 		Description: "MongoDB 4.4+, Atlas, Amazon DocumentDB-compatible servers",
 		Dialect:     "mongodb", DefaultPort: 27017, SSH: true, QuoteChar: "",
 		URLSchemes: []string{"mongodb", "mongodb+srv"},
+		Levels:     &driver.Levels{Table: "collection"},
 		Fields: []driver.Field{
 			{Key: "mode", Label: "Connect with", Type: driver.FieldSelect, Default: "fields",
 				Options: []driver.Option{{Value: "fields", Label: "Host and credentials"}, {Value: "uri", Label: "Connection string"}}},

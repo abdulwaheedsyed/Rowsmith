@@ -442,6 +442,7 @@ function language(p: Props): Extension {
   if (p.language === "json") return json();
   if (p.dialect === "redis") return redisLanguage();
   if (p.dialect === "elasticsearch") return esLanguage();
+  if (p.dialect === "couchdb") return esLanguage("couchdb");
   if (p.language === "mongo" || p.dialect === "mongodb") {
     return [javascript(), javascript().language.data.of({ autocomplete: mongoCompletions(p.catalog) })];
   }

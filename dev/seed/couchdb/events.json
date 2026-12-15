@@ -1,0 +1,284 @@
+{
+ "docs": [
+  {
+   "_id": "sensor-2:ev-0001",
+   "device": "sensor-2",
+   "at": "2026-12-02T01:00:00Z",
+   "temp": 25.6,
+   "ok": true
+  },
+  {
+   "_id": "sensor-3:ev-0002",
+   "device": "sensor-3",
+   "at": "2026-12-03T02:00:00Z",
+   "temp": 21.2,
+   "ok": true
+  },
+  {
+   "_id": "sensor-4:ev-0003",
+   "device": "sensor-4",
+   "at": "2026-12-04T03:00:00Z",
+   "temp": 21.9,
+   "ok": true
+  },
+  {
+   "_id": "sensor-1:ev-0004",
+   "device": "sensor-1",
+   "at": "2026-12-05T04:00:00Z",
+   "temp": 25.9,
+   "ok": true
+  },
+  {
+   "_id": "sensor-2:ev-0005",
+   "device": "sensor-2",
+   "at": "2026-12-06T05:00:00Z",
+   "temp": 24.7,
+   "ok": true
+  },
+  {
+   "_id": "sensor-3:ev-0006",
+   "device": "sensor-3",
+   "at": "2026-12-07T06:00:00Z",
+   "temp": 19.3,
+   "ok": true
+  },
+  {
+   "_id": "sensor-4:ev-0007",
+   "device": "sensor-4",
+   "at": "2026-12-08T07:00:00Z",
+   "temp": 21.5,
+   "ok": true
+  },
+  {
+   "_id": "sensor-1:ev-0008",
+   "device": "sensor-1",
+   "at": "2026-12-09T08:00:00Z",
+   "temp": 22.1,
+   "ok": true
+  },
+  {
+   "_id": "sensor-2:ev-0009",
+   "device": "sensor-2",
+   "at": "2026-12-01T09:00:00Z",
+   "temp": 20.7,
+   "ok": false
+  },
+  {
+   "_id": "sensor-3:ev-0010",
+   "device": "sensor-3",
+   "at": "2026-12-02T00:00:00Z",
+   "temp": 19.6,
+   "ok": true
+  },
+  {
+   "_id": "sensor-4:ev-0011",
+   "device": "sensor-4",
+   "at": "2026-12-03T01:00:00Z",
+   "temp": 20.5,
+   "ok": true
+  },
+  {
+   "_id": "sensor-1:ev-0012",
+   "device": "sensor-1",
+   "at": "2026-12-04T02:00:00Z",
+   "temp": 23.8,
+   "ok": true
+  },
+  {
+   "_id": "sensor-2:ev-0013",
+   "device": "sensor-2",
+   "at": "2026-12-05T03:00:00Z",
+   "temp": 18.2,
+   "ok": true
+  },
+  {
+   "_id": "sensor-3:ev-0014",
+   "device": "sensor-3",
+   "at": "2026-12-06T04:00:00Z",
+   "temp": 22.4,
+   "ok": true
+  },
+  {
+   "_id": "sensor-4:ev-0015",
+   "device": "sensor-4",
+   "at": "2026-12-07T05:00:00Z",
+   "temp": 21.5,
+   "ok": true
+  },
+  {
+   "_id": "sensor-1:ev-0016",
+   "device": "sensor-1",
+   "at": "2026-12-08T06:00:00Z",
+   "temp": 18.1,
+   "ok": true
+  },
+  {
+   "_id": "sensor-2:ev-0017",
+   "device": "sensor-2",
+   "at": "2026-12-09T07:00:00Z",
+   "temp": 20.7,
+   "ok": true
+  },
+  {
+   "_id": "sensor-3:ev-0018",
+   "device": "sensor-3",
+   "at": "2026-12-01T08:00:00Z",
+   "temp": 23.0,
+   "ok": false
+  },
+  {
+   "_id": "sensor-4:ev-0019",
+   "device": "sensor-4",
+   "at": "2026-12-02T09:00:00Z",
+   "temp": 22.1,
+   "ok": true
+  },
+  {
+   "_id": "sensor-1:ev-0020",
+   "device": "sensor-1",
+   "at": "2026-12-03T00:00:00Z",
+   "temp": 18.5,
+   "ok": true
+  },
+  {
+   "_id": "sensor-2:ev-0021",
+   "device": "sensor-2",
+   "at": "2026-12-04T01:00:00Z",
+   "temp": 25.9,
+   "ok": true
+  },
+  {
+   "_id": "sensor-3:ev-0022",
+   "device": "sensor-3",
+   "at": "2026-12-05T02:00:00Z",
+   "temp": 24.3,
+   "ok": true
+  },
+  {
+   "_id": "sensor-4:ev-0023",
+   "device": "sensor-4",
+   "at": "2026-12-06T03:00:00Z",
+   "temp": 25.8,
+   "ok": true
+  },
+  {
+   "_id": "sensor-1:ev-0024",
+   "device": "sensor-1",
+   "at": "2026-12-07T04:00:00Z",
+   "temp": 18.8,
+   "ok": true
+  },
+  {
+   "_id": "sensor-2:ev-0025",
+   "device": "sensor-2",
+   "at": "2026-12-08T05:00:00Z",
+   "temp": 20.1,
+   "ok": true
+  },
+  {
+   "_id": "sensor-3:ev-0026",
+   "device": "sensor-3",
+   "at": "2026-12-09T06:00:00Z",
+   "temp": 18.3,
+   "ok": true
+  },
+  {
+   "_id": "sensor-4:ev-0027",
+   "device": "sensor-4",
+   "at": "2026-12-01T07:00:00Z",
+   "temp": 24.2,
+   "ok": false
+  },
+  {
+   "_id": "sensor-1:ev-0028",
+   "device": "sensor-1",
+   "at": "2026-12-02T08:00:00Z",
+   "temp": 20.2,
+   "ok": true
+  },
+  {
+   "_id": "sensor-2:ev-0029",
+   "device": "sensor-2",
+   "at": "2026-12-03T09:00:00Z",
+   "temp": 19.0,
+   "ok": true
+  },
+  {
+   "_id": "sensor-3:ev-0030",
+   "device": "sensor-3",
+   "at": "2026-12-04T00:00:00Z",
+   "temp": 21.4,
+   "ok": true
+  },
+  {
+   "_id": "sensor-4:ev-0031",
+   "device": "sensor-4",
+   "at": "2026-12-05T01:00:00Z",
+   "temp": 25.3,
+   "ok": true
+  },
+  {
+   "_id": "sensor-1:ev-0032",
+   "device": "sensor-1",
+   "at": "2026-12-06T02:00:00Z",
+   "temp": 24.6,
+   "ok": true
+  },
+  {
+   "_id": "sensor-2:ev-0033",
+   "device": "sensor-2",
+   "at": "2026-12-07T03:00:00Z",
+   "temp": 20.1,
+   "ok": true
+  },
+  {
+   "_id": "sensor-3:ev-0034",
+   "device": "sensor-3",
+   "at": "2026-12-08T04:00:00Z",
+   "temp": 19.2,
+   "ok": true
+  },
+  {
+   "_id": "sensor-4:ev-0035",
+   "device": "sensor-4",
+   "at": "2026-12-09T05:00:00Z",
+   "temp": 25.4,
+   "ok": true
+  },
+  {
+   "_id": "sensor-1:ev-0036",
+   "device": "sensor-1",
+   "at": "2026-12-01T06:00:00Z",
+   "temp": 22.6,
+   "ok": false
+  },
+  {
+   "_id": "sensor-2:ev-0037",
+   "device": "sensor-2",
+   "at": "2026-12-02T07:00:00Z",
+   "temp": 23.6,
+   "ok": true
+  },
+  {
+   "_id": "sensor-3:ev-0038",
+   "device": "sensor-3",
+   "at": "2026-12-03T08:00:00Z",
+   "temp": 18.7,
+   "ok": true
+  },
+  {
+   "_id": "sensor-4:ev-0039",
+   "device": "sensor-4",
+   "at": "2026-12-04T09:00:00Z",
+   "temp": 18.5,
+   "ok": true
+  },
+  {
+   "_id": "sensor-1:ev-0040",
+   "device": "sensor-1",
+   "at": "2026-12-05T00:00:00Z",
+   "temp": 23.5,
+   "ok": true
+  }
+ ]
+}

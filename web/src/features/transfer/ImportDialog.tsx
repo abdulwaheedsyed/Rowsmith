@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { FileUp, Table2, TriangleAlert, Upload as UploadIcon } from "lucide-react";
-import type { Cell, Column, Connection, ObjectRef } from "../../lib/types";
+import { levelNames, type Cell, type Column, type Connection, type ObjectRef } from "../../lib/types";
 import { ApiError, post } from "../../lib/api";
 import { useDescribe, useDriver, useObjects } from "../../lib/queries";
 import { bytes, cellText, duration, int } from "../../lib/format";
@@ -283,7 +283,7 @@ export function ImportDialog({ conn, target, onClose }: { conn: Connection; targ
                   {target.kind === "table" && !target.ref && (
                     <Field label="Import into">
                       <select className="select" value={tableRef?.name ?? ""} onChange={(e) => setTableRef(e.target.value ? { database: scopeDb, schema: scopeSchema, name: e.target.value, kind: "table" } : undefined)}>
-                        <option value="">Choose a {docs ? "collection" : "table"}…</option>
+                        <option value="">Choose {levelNames(drv).aTable}…</option>
                         {tables.map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}
                       </select>
                     </Field>
