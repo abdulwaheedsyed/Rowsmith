@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { ReactFlow, Background, Controls, MiniMap, Handle, Position, type Node, type Edge, type NodeProps } from "@xyflow/react";
+import { createContext, useCallback, useContext, useMemo, useState } from "react";
+import { ReactFlow, Background, Controls, MiniMap, Handle, Position, type Node, type Edge, type NodeMouseHandler, type NodeProps, type OnNodesChange } from "@xyflow/react";
 import dagre from "@dagrejs/dagre";
 import "@xyflow/react/dist/style.css";
 import { KeyRound, Link2, Search } from "lucide-react";
@@ -9,17 +9,24 @@ import { Alert, Empty, Spinner } from "../../components/ui";
 import { openObject } from "../workspace/actions";
 import "./diagram.css";
 
-type TableNodeData = { t: CatalogTable; fkCols: Set<string>; dim: boolean; onOpen(): void };
+type TableNodeData = { t: CatalogTable; fkCols: Set<string> };
+type TableFlowNode = Node<TableNodeData, "table">;
 const W = 240;
 const ROW = 22;
 const HEAD = 34;
 const MAX_COLS = 14;
 
-function TableNode({ data }: NodeProps<Node<TableNodeData>>) {
-  const { t, fkCols, dim, onOpen } = data;
+// The "Highlight tables" text, lower-cased. It reaches the nodes through
+// context so typing doesn't replace the nodes and undo the user's moves.
+const HighlightContext = createContext("");
+
+function TableNode({ data }: NodeProps<TableFlowNode>) {
+  const { t, fkCols } = data;
+  const needle = useContext(HighlightContext);
+  const dim = !!needle && !t.name.toLowerCase().includes(needle);
   const cols = t.columns.slice(0, MAX_COLS);
   return (
-    <div className={`ernode ${dim ? "is-dim" : ""}`} style={{ width: W }} onDoubleClick={onOpen}>
+    <div className={`ernode ${dim ? "is-dim" : ""}`} style={{ width: W }}>
       <Handle type="target" position={Position.Left} className="erhandle" />
       <div className="ernode__head">
         <span className="ernode__name">{t.name}</span>
@@ -45,7 +52,7 @@ export default function DiagramCanvas({ conn, database, schema }: { conn: Connec
   const [filter, setFilter] = useState("");
   const [onlyRelated, setOnlyRelated] = useState(false);
 
-  const { nodes, edges } = useMemo(() => {
+  const layout = useMemo(() => {
     const tables = (cat.data ?? []).filter((t) => t.kind !== "view" || !onlyRelated);
     const names = new Set(tables.map((t) => t.name));
     const edges: Edge[] = [];
@@ -88,23 +95,38 @@ export default function DiagramCanvas({ conn, database, schema }: { conn: Connec
       pos.set(t.name, { x: (maxX ? maxX + 120 : 20) + col * (W + 32) + W / 2, y: colHeights[col] + h / 2, width: W, height: h });
       colHeights[col] += h + 32;
     });
-    const needle = filter.trim().toLowerCase();
-    const nodes: Node<TableNodeData>[] = visible.map((t) => {
+    const nodes: TableFlowNode[] = visible.map((t) => {
       const p = g.hasNode(t.name) ? g.node(t.name) : pos.get(t.name)!;
       const fkCols = new Set((t.fks ?? []).flatMap((f) => f.columns));
       return {
         id: t.name,
         type: "table",
         position: { x: p.x - p.width / 2, y: p.y - p.height / 2 },
-        data: { t, fkCols, dim: !!needle && !t.name.toLowerCase().includes(needle), onOpen: () => openObject(conn, { database, schema, name: t.name, kind: t.kind }, "structure") },
+        data: { t, fkCols },
       };
     });
     return { nodes, edges: edges.filter((e) => g.hasNode(e.source) && g.hasNode(e.target)) };
-  }, [cat.data, filter, onlyRelated, conn, database, schema]);
+  }, [cat.data, onlyRelated]);
+
+  // React Flow only moves or selects a controlled node through onNodesChange,
+  // so the nodes live in state. They start from the computed layout and keep
+  // the user's moves and selection until the layout itself changes.
+  const [nodes, setNodes] = useState(layout.nodes);
+  const [nodesLayout, setNodesLayout] = useState(layout);
+  if (nodesLayout !== layout) {
+    setNodesLayout(layout);
+    setNodes(layout.nodes);
+  }
+  const onNodesChange = useCallback<OnNodesChange<TableFlowNode>>((changes) => setNodes((nds) => changes.applyTo(nds)), []);
+  const onNodeDoubleClick = useCallback<NodeMouseHandler<TableFlowNode>>(
+    (_, { data: { t } }) => openObject(conn, { database, schema, name: t.name, kind: t.kind }, "structure"),
+    [conn, database, schema],
+  );
+  const needle = filter.trim().toLowerCase();
 
   if (cat.isLoading) return <div className="structure__center"><Spinner large /></div>;
   if (cat.error) return <div className="structure__pad"><Alert kind="danger">{(cat.error as Error).message}</Alert></div>;
-  if (!nodes.length) return <Empty title="No tables to draw">This schema has no tables{onlyRelated ? " with relationships" : ""}.</Empty>;
+  if (!layout.nodes.length) return <Empty title="No tables to draw">This schema has no tables{onlyRelated ? " with relationships" : ""}.</Empty>;
 
   return (
     <div className="diagram">
@@ -112,14 +134,28 @@ export default function DiagramCanvas({ conn, database, schema }: { conn: Connec
         <label className="diagram__search"><Search /><input className="input" placeholder="Highlight tables" value={filter} onChange={(e) => setFilter(e.target.value)} /></label>
         <label className="check"><input type="checkbox" checked={onlyRelated} onChange={(e) => setOnlyRelated(e.target.checked)} /> Only tables with relationships</label>
         <span className="spacer" />
-        <span className="faint">{nodes.length} tables · {edges.length} relationships · double-click a table to open it</span>
+        <span className="faint">{layout.nodes.length} tables · {layout.edges.length} relationships · double-click a table to open it</span>
       </div>
       <div className="diagram__canvas">
-        <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView minZoom={0.1} maxZoom={1.6} proOptions={{ hideAttribution: true }} nodesConnectable={false}>
-          <Background gap={22} size={1} />
-          <Controls showInteractive={false} />
-          <MiniMap pannable zoomable nodeColor="var(--line-strong)" nodeStrokeWidth={0} maskColor="color-mix(in srgb, var(--bg) 55%, transparent)" />
-        </ReactFlow>
+        <HighlightContext.Provider value={needle}>
+          <ReactFlow
+            nodes={nodes}
+            edges={layout.edges}
+            onNodesChange={onNodesChange}
+            onNodeDoubleClick={onNodeDoubleClick}
+            nodeTypes={nodeTypes}
+            fitView
+            minZoom={0.1}
+            maxZoom={1.6}
+            proOptions={{ hideAttribution: true }}
+            nodesConnectable={false}
+            deleteKeyCode={null}
+          >
+            <Background gap={22} size={1} />
+            <Controls showInteractive={false} />
+            <MiniMap pannable zoomable nodeColor="var(--line-strong)" nodeStrokeWidth={0} maskColor="color-mix(in srgb, var(--bg) 55%, transparent)" />
+          </ReactFlow>
+        </HighlightContext.Provider>
       </div>
     </div>
   );

@@ -11,6 +11,7 @@ The changes in each release of Rowsmith™. Versions follow [Semantic Versioning
 ### Fixes
 
 - Built with Go 1.27.5 and golang.org/x/net 0.64.0, which fix six problems that Rowsmith's code reaches. Crafted input could make the server use excessive CPU or memory while it parsed media types (GO-2026-7037), decoded JSON (GO-2026-7038), read multipart uploads (GO-2026-7039), handled internationalized domain names (GO-2026-7051) or handled HTTP/2 trailers (GO-2026-7052). HTTP/2 connections made through an HTTPS proxy were also pooled under the target's address (GO-2026-7049). x/net 0.64.0 needs golang.org/x/crypto 0.60.0, so Rowsmith's copy of Go's SSH library (the one with compression) is rebuilt from that release.
+- Tables in a relationship diagram can be dragged and selected; dragging or clicking one did nothing. A moved table stays where you put it while you highlight tables, and the diagram goes back to its computed layout when the schema changes or you turn *Only tables with relationships* on or off. Backspace and Delete don't remove tables from the diagram.
 
 ## 0.7.0 - 2026-11-11
 
