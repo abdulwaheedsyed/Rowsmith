@@ -115,7 +115,7 @@ export default function DiagramCanvas({ conn, database, schema }: { conn: Connec
         <span className="faint">{nodes.length} tables · {edges.length} relationships · double-click a table to open it</span>
       </div>
       <div className="diagram__canvas">
-        <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView minZoom={0.1} maxZoom={1.6} proOptions={{ hideAttribution: true }} nodesConnectable={false} colorMode="system">
+        <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView minZoom={0.1} maxZoom={1.6} proOptions={{ hideAttribution: true }} nodesConnectable={false}>
           <Background gap={22} size={1} />
           <Controls showInteractive={false} />
           <MiniMap pannable zoomable nodeColor="var(--line-strong)" nodeStrokeWidth={0} maskColor="color-mix(in srgb, var(--bg) 55%, transparent)" />
