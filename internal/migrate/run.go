@@ -164,8 +164,10 @@ type run struct {
 	copied   map[string][]string
 	appended map[string]bool
 	failed   map[string]bool
-	skipped  map[string]bool // not loaded, because a table they reference wasn't
-	links    *links          // nil unless the rows of kept tables are replaced
+	skipped  map[string]bool     // not loaded, because a table they reference wasn't
+	links    *links              // nil unless the rows of kept tables are replaced
+	unkeyed  map[string][]string // keys dropped ahead of their table, by its lower-cased target name
+	keyless  map[string]bool     // tables created without the keys that make a loop (SQLite)
 }
 
 // Run executes the plan. It blocks until the migration ends.
@@ -176,9 +178,11 @@ func (j *Job) Run(ctx context.Context, p *Plan, src, dst Endpoint) {
 	j.mu.Unlock()
 	defer cancel()
 	r := &run{j: j, p: p, src: src, dst: dst, byName: map[string]*TablePlan{}, created: map[string]*driver.Table{}, digests: map[string]*digest{},
-		canons: map[string][]canon{}, copied: map[string][]string{}, appended: map[string]bool{}, failed: map[string]bool{}, skipped: map[string]bool{}}
+		canons: map[string][]canon{}, copied: map[string][]string{}, appended: map[string]bool{}, failed: map[string]bool{}, skipped: map[string]bool{},
+		unkeyed: map[string][]string{}, keyless: map[string]bool{}}
 	err := r.all(ctx)
 	r.noteEmptied()
+	r.noteUnkeyed()
 	j.update(func(v *JobView) {
 		v.Finished = time.Now().UnixMilli()
 		v.Phase = ""
@@ -257,7 +261,12 @@ func (r *run) all(ctx context.Context) error {
 	// Replace: drop the existing tables first, children before parents, so
 	// foreign keys between them do not block the drops.
 	if r.p.Options.Existing == "replace" {
-		r.dropExisting(ctx, order)
+		l, err := r.checkDrops(ctx, order)
+		if err != nil {
+			r.skipRest("")
+			return err
+		}
+		r.dropExisting(ctx, order, l)
 	}
 
 	// Types and sequences the tables need (same engine).
@@ -290,14 +299,15 @@ func (r *run) all(ctx context.Context) error {
 		}
 	}
 
-	// SQLite and the document stores get their keys with the table (see createDef).
-	if (r.p.Options.Indexes || r.p.Options.ForeignKeys) && ctx.Err() == nil && r.dst.engine() != SQLite && !docStore(r.dst.engine()) {
+	// SQLite and the document stores get their keys with the table (see
+	// createDef), but for the ones that make a loop.
+	if (r.p.Options.Indexes || r.p.Options.ForeignKeys) && ctx.Err() == nil && (r.dst.engine() != SQLite || len(r.keyless) > 0) && !docStore(r.dst.engine()) {
 		r.phase("Adding indexes and foreign keys")
 		for _, tp := range order {
 			if ctx.Err() != nil {
 				return nil
 			}
-			if _, ok := r.created[tp.Source.Name]; ok && !r.failed[tp.Source.Name] {
+			if _, ok := r.created[tp.Source.Name]; ok && !r.failed[tp.Source.Name] && (r.dst.engine() != SQLite || r.keyless[tp.Source.Name]) {
 				r.keys(ctx, tp)
 			}
 		}
@@ -423,7 +433,13 @@ func (s *errSink) EndStatement(err error) error {
 	return nil
 }
 
-func (r *run) dropExisting(ctx context.Context, order []*TablePlan) {
+// dropExisting drops the tables to replace. l holds the links between them,
+// where the engine enforces any: the plan's keys may be others.
+func (r *run) dropExisting(ctx context.Context, order []*TablePlan, l *links) {
+	if l != nil {
+		order = parentsFirst(order, r.byName, l)
+		defer r.openLoops(ctx, order, l)()
+	}
 	for i := len(order) - 1; i >= 0; i-- {
 		name, ok := r.existing[strings.ToLower(order[i].Target)]
 		if !ok {
@@ -450,6 +466,7 @@ func (r *run) drop(ctx context.Context, ref driver.ObjectRef) error {
 		return err
 	}
 	delete(r.existing, strings.ToLower(ref.Name))
+	delete(r.unkeyed, strings.ToLower(ref.Name))
 	r.j.log("info", "%s: dropped the existing table", ref.Name)
 	return nil
 }
@@ -476,7 +493,8 @@ func (r *run) targetName(tp *TablePlan, source string) (string, bool) {
 
 // createDef is the table as first created: columns, primary key and
 // checks. Indexes and foreign keys follow the data, which loads faster
-// without them (SQLite, which rebuilds tables to add keys, gets them now).
+// without them. SQLite, which rebuilds tables to add keys, gets them now,
+// except those that make a loop: no table of a loop can load before the others.
 func (r *run) createDef(tp *TablePlan) driver.TableDef {
 	def := driver.TableDef{Ref: r.targetRef(tp), Comment: tp.Comment, Options: tp.Options, Checks: slices.Clone(tp.Checks)}
 	q := export.QuoteFor(r.dst.Info.Dialect)
@@ -504,7 +522,7 @@ func (r *run) createDef(tp *TablePlan) driver.TableDef {
 		def.Indexes = r.indexes(tp)
 	}
 	if r.dst.engine() == SQLite && r.p.Options.ForeignKeys {
-		def.ForeignKeys = r.foreignKeys(tp)
+		def.ForeignKeys = r.foreignKeys(tp, func(fk *FKPlan) bool { return !r.inLoop(tp, fk) })
 	}
 	return def
 }
@@ -547,10 +565,12 @@ func (r *run) indexes(tp *TablePlan) []driver.Index {
 	return out
 }
 
-func (r *run) foreignKeys(tp *TablePlan) []driver.ForeignKey {
+// foreignKeys are a table's planned keys that can be created; which narrows
+// them down, unless it is nil.
+func (r *run) foreignKeys(tp *TablePlan, which func(fk *FKPlan) bool) []driver.ForeignKey {
 	var out []driver.ForeignKey
 	for _, fp := range tp.ForeignKeys {
-		if !fp.Include {
+		if !fp.Include || which != nil && !which(fp) {
 			continue
 		}
 		ref, ok := r.byName[fp.RefTable]
@@ -617,6 +637,9 @@ func (r *run) table(ctx context.Context, tp *TablePlan) error {
 			return fmt.Errorf("could not create %s: %w", tp.Target, err)
 		}
 		r.existing[strings.ToLower(ref.Name)] = ref.Name
+		if r.dst.engine() == SQLite && r.p.Options.ForeignKeys && slices.ContainsFunc(tp.ForeignKeys, func(fk *FKPlan) bool { return fk.Include && r.inLoop(tp, fk) }) {
+			r.keyless[name] = true
+		}
 	}
 	var dt *driver.Table
 	var err error
@@ -1015,10 +1038,15 @@ func (r *run) keys(ctx context.Context, tp *TablePlan) {
 	})
 	gen := r.dst.Conn.(driver.DDLGenerator)
 	ref := r.created[name].Ref
-	indexes := r.indexes(tp)
+	var indexes []driver.Index
 	var fks []driver.ForeignKey
-	if r.p.Options.ForeignKeys && r.dst.engine() != MongoDB {
-		fks = r.foreignKeys(tp)
+	if r.dst.engine() == SQLite { // the rest came with the table
+		fks = r.foreignKeys(tp, func(fk *FKPlan) bool { return r.inLoop(tp, fk) })
+	} else {
+		indexes = r.indexes(tp)
+		if r.p.Options.ForeignKeys && r.dst.engine() != MongoDB {
+			fks = r.foreignKeys(tp, nil)
+		}
 	}
 	if len(indexes) == 0 && len(fks) == 0 {
 		return
@@ -1058,7 +1086,8 @@ func (r *run) keys(ctx context.Context, tp *TablePlan) {
 			r.note(name, "could not read the table to add its keys: "+err.Error())
 			return
 		}
-		if hasFK(from, fk.Name) {
+		// SQLite names keys by their place in the table, and adds all or none.
+		if r.dst.engine() != SQLite && hasFK(from, fk.Name) {
 			continue
 		}
 		to := defFrom(from)
@@ -1097,7 +1126,54 @@ func (r *run) alter(ctx context.Context, gen driver.DDLGenerator, from *driver.T
 	if err != nil {
 		return err
 	}
+	if r.dst.engine() == SQLite {
+		return r.rebuild(ctx, from.Ref.Name, stmts)
+	}
 	return r.exec(ctx, stmts)
+}
+
+// rebuild runs SQLite's script for changing a table, all of it or none. The
+// script turns key checks off, then lists the rows that point at nothing: for
+// this table they are an error, as they are on engines that check a new key.
+func (r *run) rebuild(ctx context.Context, table string, stmts []string) (err error) {
+	defer func() {
+		if err != nil {
+			ctx := context.WithoutCancel(ctx)
+			_ = r.exec(ctx, []string{"ROLLBACK"}) // fails when nothing had begun
+			_ = r.exec(ctx, []string{"PRAGMA foreign_keys = ON"})
+		}
+	}()
+	for _, s := range stmts {
+		sink := &orphanSink{table: table}
+		if err := r.dstSess.Execute(ctx, s, driver.ExecOptions{StopOnError: true}, sink); err != nil {
+			return queryErr(err)
+		}
+		if sink.err != nil {
+			return queryErr(sink.err)
+		}
+		if strings.HasPrefix(s, "PRAGMA foreign_key_check(") && sink.n > 0 {
+			return fmt.Errorf("%d rows of %s point at rows of %s that don't exist", sink.n, table, sink.parent)
+		}
+	}
+	return nil
+}
+
+// orphanSink counts a table's rows in the result of PRAGMA foreign_key_check:
+// table, rowid, referenced table and key number.
+type orphanSink struct {
+	errSink
+	table, parent string
+	n             int
+}
+
+func (s *orphanSink) Rows(rows [][]any) error {
+	for _, row := range rows {
+		if len(row) == 4 && strings.EqualFold(fmt.Sprint(row[0]), s.table) {
+			s.n++
+			s.parent = fmt.Sprint(row[2])
+		}
+	}
+	return nil
 }
 
 func (r *run) note(table, text string) {

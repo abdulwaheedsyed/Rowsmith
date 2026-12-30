@@ -27,7 +27,10 @@ type links struct {
 	order    []string                 // parents first
 	with     map[string]string        // emptied tables → the table whose turn emptied them
 	loaded   map[string]bool          // tables whose first new rows are saved
+	keys     map[string][]linkKey     // the keys behind parents, for tables to drop
 }
+
+type linkKey struct{ name, parent string }
 
 // readLinks reads the links of the kept tables, and refuses the run when
 // emptying them would fail or change rows that the plan doesn't mention.
@@ -42,19 +45,10 @@ func (r *run) readLinks(ctx context.Context, order []*TablePlan) error {
 	r.phase("Reading the target's foreign keys")
 	l := &links{parents: map[string][]string{}, children: map[string][]string{}, unlink: map[string][]string{}, with: map[string]string{}, loaded: map[string]bool{}}
 	var err error
-	if l.tables, err = r.keptTables(ctx, order); err != nil {
+	if l.tables, err = r.existingTables(ctx, order); err != nil {
 		return err
 	}
-	// The keys name both of their tables the way the target's catalog does.
-	byRef := map[string]string{}
-	for name, t := range l.tables {
-		for _, fk := range t.ForeignKeys {
-			byRef[refKey(fk.Table)] = name
-		}
-		for _, fk := range t.Referenced {
-			byRef[refKey(&fk.RefTable)] = name
-		}
-	}
+	byRef := catalogNames(l.tables)
 	var problems []string
 	for _, tp := range order {
 		name := tp.Source.Name
@@ -63,7 +57,7 @@ func (r *run) readLinks(ctx context.Context, order []*TablePlan) error {
 			continue
 		}
 		for _, fk := range t.Referenced {
-			child, err := r.referrer(ctx, byRef, fk)
+			child, _, err := r.referrer(ctx, byRef, fk)
 			if err != nil {
 				return err
 			}
@@ -110,8 +104,159 @@ func (r *run) readLinks(ctx context.Context, order []*TablePlan) error {
 	return nil
 }
 
-// keptTables describes the plan's tables that exist on the target.
-func (r *run) keptTables(ctx context.Context, order []*TablePlan) (map[string]*driver.Table, error) {
+// checkDrops reads the links between the tables to drop, and refuses the run
+// when one outside it references them, with rows or without. Dropping a table
+// would take the other one's key along or, where the server refuses that, end
+// the run halfway; SQLite would apply the key's ON DELETE rule to the other
+// table's rows. Nothing on the target has changed at that point.
+func (r *run) checkDrops(ctx context.Context, order []*TablePlan) (*links, error) {
+	if _, ok := r.dst.Conn.(driver.LinkedImporter); !ok {
+		return nil, nil
+	}
+	r.phase("Reading the target's foreign keys")
+	l := &links{parents: map[string][]string{}, children: map[string][]string{}, keys: map[string][]linkKey{}}
+	var err error
+	if l.tables, err = r.existingTables(ctx, order); err != nil {
+		return nil, err
+	}
+	byRef := catalogNames(l.tables)
+	var problems []string
+	for _, tp := range order {
+		name := tp.Source.Name
+		t := l.tables[name]
+		if t == nil {
+			continue
+		}
+		for _, fk := range t.Referenced {
+			child, top, err := r.referrer(ctx, byRef, fk)
+			if err != nil {
+				return nil, err
+			}
+			switch {
+			case child == name:
+			case child != "":
+				l.children[name] = append(l.children[name], child)
+				l.parents[child] = append(l.parents[child], name)
+				l.keys[child] = append(l.keys[child], linkKey{fk.Name, name})
+			case refKey(&top) != refKey(fk.Table) && slices.ContainsFunc(t.Referenced, func(o driver.ForeignKey) bool { return refKey(o.Table) == refKey(&top) }):
+				// A partition's key comes from the table it belongs to.
+			default:
+				other := outsideName(fk)
+				problems = append(problems, fmt.Sprintf("%s references %s (foreign key %s), and this run doesn't replace it. Remove that key first, or copy %s too.",
+					other, t.Ref.Name, fk.Name, other))
+			}
+		}
+	}
+	if len(problems) > 0 {
+		return nil, errors.New(strings.Join(problems, " ") + " Nothing was changed on the target.")
+	}
+	return l, nil
+}
+
+// openLoops makes tables that reference each other droppable where the server
+// has no CASCADE: it drops the keys between them, or on SQLite, which can't,
+// turns key checks off until done is called.
+func (r *run) openLoops(ctx context.Context, order []*TablePlan, l *links) (done func()) {
+	done = func() {}
+	e := r.dst.engine()
+	loops := l.loops(order)
+	if len(loops) == 0 || family(e) == Postgres || e == Oracle {
+		return done
+	}
+	if e == SQLite {
+		if err := r.exec(ctx, []string{"PRAGMA foreign_keys = OFF"}); err != nil {
+			r.j.log("warn", "could not turn off key checks to drop tables that reference each other: %v", err)
+		}
+		return func() {
+			if err := r.exec(context.WithoutCancel(ctx), []string{"PRAGMA foreign_keys = ON"}); err != nil {
+				r.j.log("warn", "could not turn key checks back on: %v", err)
+			}
+		}
+	}
+	gen := r.dst.Conn.(driver.DDLGenerator)
+	for _, loop := range loops {
+		for _, name := range loop {
+			t := l.tables[name]
+			var keys []string
+			for _, k := range l.keys[name] {
+				if k.parent != name && slices.Contains(loop, k.parent) {
+					keys = append(keys, k.name)
+				}
+			}
+			to := defFrom(t)
+			to.ForeignKeys = slices.DeleteFunc(to.ForeignKeys, func(fk driver.ForeignKey) bool { return slices.Contains(keys, fk.Name) })
+			if err := r.alter(ctx, gen, t, to); err != nil {
+				r.j.log("warn", "%s: could not drop its foreign keys to tables that reference it: %v", t.Ref.Name, err)
+				continue
+			}
+			r.unkeyed[strings.ToLower(t.Ref.Name)] = keys
+			r.j.log("info", "%s: dropped its foreign keys (%s) first, because these tables reference each other", t.Ref.Name, list(keys))
+		}
+	}
+	return done
+}
+
+// noteUnkeyed tells, when a run ends, which tables lost keys to openLoops and
+// are still there.
+func (r *run) noteUnkeyed() {
+	for name, tp := range r.byName {
+		keys, what := r.unkeyed[strings.ToLower(tp.Target)], "foreign key %s, which was"
+		if len(keys) == 0 {
+			continue
+		}
+		if len(keys) > 1 {
+			what = "foreign keys %s, which were"
+		}
+		r.note(name, "the existing "+tp.Target+" could not be dropped and is still there, without its "+fmt.Sprintf(what, list(keys))+" dropped first")
+	}
+}
+
+// inLoop says whether a planned key is part of a loop of tables: the table it
+// references leads back to its own through the plan's keys.
+func (r *run) inLoop(tp *TablePlan, fk *FKPlan) bool {
+	name := tp.Source.Name
+	if fk.RefTable == name {
+		return false
+	}
+	seen := map[string]bool{fk.RefTable: true}
+	next := []string{fk.RefTable}
+	for len(next) > 0 {
+		t := r.byName[next[0]]
+		next = next[1:]
+		if t == nil {
+			continue
+		}
+		for _, k := range t.ForeignKeys {
+			if !k.Include || seen[k.RefTable] {
+				continue
+			}
+			if k.RefTable == name {
+				return true
+			}
+			seen[k.RefTable] = true
+			next = append(next, k.RefTable)
+		}
+	}
+	return false
+}
+
+// catalogNames finds a table's source name by the way the target's keys, which
+// name both of their tables as its catalog does, refer to it.
+func catalogNames(tables map[string]*driver.Table) map[string]string {
+	out := map[string]string{}
+	for name, t := range tables {
+		for _, fk := range t.ForeignKeys {
+			out[refKey(fk.Table)] = name
+		}
+		for _, fk := range t.Referenced {
+			out[refKey(&fk.RefTable)] = name
+		}
+	}
+	return out
+}
+
+// existingTables describes the plan's tables that exist on the target.
+func (r *run) existingTables(ctx context.Context, order []*TablePlan) (map[string]*driver.Table, error) {
 	out := map[string]*driver.Table{}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -154,29 +299,32 @@ func refKey(ref *driver.ObjectRef) string {
 	return ref.Database + "\x00" + ref.Schema + "\x00" + ref.Name
 }
 
-// referrer is the kept table an incoming key comes from, or "" when it is
-// not one of them. A partition stands for the table it belongs to.
-func (r *run) referrer(ctx context.Context, byRef map[string]string, fk driver.ForeignKey) (string, error) {
+// referrer is the plan's table that an incoming key comes from, or "" when it
+// is not one of them. A partition stands for the table it belongs to, which
+// is top.
+func (r *run) referrer(ctx context.Context, byRef map[string]string, fk driver.ForeignKey) (name string, top driver.ObjectRef, err error) {
+	top = *fk.Table
 	if name, ok := byRef[refKey(fk.Table)]; ok {
-		return name, nil
+		return name, top, nil
 	}
 	if family(r.dst.engine()) != Postgres {
-		return "", nil
+		return "", top, nil
 	}
 	ref := r.inTarget(*fk.Table)
 	for {
 		t, err := r.dst.Conn.Describe(ctx, ref)
 		if err != nil {
-			return "", fmt.Errorf("could not read %s, which references %s: %w", ref.Name, fk.RefTable.Name, err)
+			return "", top, fmt.Errorf("could not read %s, which references %s: %w", ref.Name, fk.RefTable.Name, err)
 		}
 		of := t.Options["partition_of"]
 		if of == "" {
-			return "", nil
+			return "", top, nil
 		}
 		// The parent holds the same key, so it is named there too.
 		ref.Schema, ref.Name = splitQualified(of)
-		if name, ok := byRef[refKey(&driver.ObjectRef{Schema: ref.Schema, Name: ref.Name})]; ok {
-			return name, nil
+		top = driver.ObjectRef{Schema: ref.Schema, Name: ref.Name}
+		if name, ok := byRef[refKey(&top)]; ok {
+			return name, top, nil
 		}
 	}
 }

@@ -104,7 +104,7 @@ func Preview(p *Plan, source string, dst Endpoint) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if dst.engine() == SQLite || docStore(dst.engine()) {
+	if docStore(dst.engine()) {
 		return out, nil
 	}
 	// The keys added after the rows, as changes to the new table.
@@ -112,12 +112,17 @@ func Preview(p *Plan, source string, dst Endpoint) ([]string, error) {
 	for _, c := range def.Columns {
 		from.Columns = append(from.Columns, c.Column)
 	}
-	to := defFrom(from)
-	to.Indexes = append(to.Indexes, r.indexes(tp)...)
-	if p.Options.ForeignKeys {
-		to.ForeignKeys = append(to.ForeignKeys, r.foreignKeys(tp)...)
+	if dst.engine() == SQLite { // which has all but the keys that make a loop
+		from.Indexes, from.ForeignKeys = def.Indexes, def.ForeignKeys
 	}
-	if len(to.Indexes) > 0 || len(to.ForeignKeys) > 0 {
+	to := defFrom(from)
+	if dst.engine() != SQLite {
+		to.Indexes = append(to.Indexes, r.indexes(tp)...)
+	}
+	if p.Options.ForeignKeys {
+		to.ForeignKeys = append(to.ForeignKeys, r.foreignKeys(tp, func(fk *FKPlan) bool { return dst.engine() != SQLite || r.inLoop(tp, fk) })...)
+	}
+	if len(to.Indexes) > len(from.Indexes) || len(to.ForeignKeys) > len(from.ForeignKeys) {
 		more, err := gen.AlterTableSQL(from, to)
 		if err != nil {
 			return out, err

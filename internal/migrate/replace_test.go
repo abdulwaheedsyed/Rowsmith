@@ -68,7 +68,8 @@ type bench struct {
 	*testing.T
 	ctx      context.Context
 	src, dst Endpoint
-	plan     *Plan    // what run repeats, once a case has set it up
+	plan     *Plan // what run repeats, once a case has set it up
+	last     JobView
 	admin    Endpoint // a server, outside the target
 	place    string   // the target's name there
 }
@@ -223,7 +224,8 @@ func (b *bench) run() JobView {
 	b.Helper()
 	j := NewJob("test", b.plan)
 	j.Run(b.ctx, b.plan, b.src, b.dst)
-	return j.View()
+	b.last = j.View()
+	return b.last
 }
 
 // ok runs the plan and checks that every table arrived whole.
@@ -239,6 +241,33 @@ func (b *bench) ok(why string) JobView {
 		b.Fatalf("%s: %s", why, b.show(v))
 	}
 	return v
+}
+
+// refused runs the plan and checks that it stopped before it changed anything,
+// with an error that has all of these words.
+func (b *bench) refused(words ...string) {
+	b.Helper()
+	v := b.run()
+	for _, w := range append(words, "Nothing was changed") {
+		if v.Status != "failed" || !strings.Contains(v.Error, w) {
+			b.Fatalf("no %q in the error: %s", w, b.show(v))
+		}
+	}
+	for _, t := range v.Tables {
+		if t.Status != "skipped" {
+			b.Errorf("%s: %s", t.Target, b.show(v))
+		}
+	}
+}
+
+// table describes a table of the target.
+func (b *bench) table(name string) *driver.Table {
+	b.Helper()
+	t, err := b.dst.Conn.Describe(b.ctx, driver.ObjectRef{Database: b.dst.Scope.Database, Schema: b.dst.Scope.Schema, Name: name, Kind: "table"})
+	if err != nil {
+		b.Fatal(err)
+	}
+	return t
 }
 
 func (b *bench) show(v JobView) string {
@@ -532,23 +561,125 @@ var replaceCases = []struct {
 		b.wantIDs(oldRows)
 		commit(`DELETE FROM ` + archive)
 		b.ok("the run with nothing pointing at clients")
-	}},
-	{"tables that point at each other stop the run", func(b *bench) {
-		b.source(`CREATE TABLE staff (id INTEGER PRIMARY KEY, team_id INTEGER REFERENCES teams (id))`, `CREATE TABLE teams (id INTEGER PRIMARY KEY, lead_id INTEGER REFERENCES staff (id))`,
-			`CREATE TABLE notes (id INTEGER PRIMARY KEY)`, `INSERT INTO staff VALUES (1, NULL)`, `INSERT INTO teams VALUES (1, NULL)`, `INSERT INTO notes VALUES (1)`)
-		b.set(nil)
-		if b.dst.engine() == SQLite { // which adds keys with the table, so a first run can't make a loop
-			b.target(`CREATE TABLE staff (id INTEGER PRIMARY KEY, team_id INTEGER REFERENCES teams (id))`, `CREATE TABLE teams (id INTEGER PRIMARY KEY, lead_id INTEGER REFERENCES staff (id))`,
-				`CREATE TABLE notes (id INTEGER PRIMARY KEY)`, `INSERT INTO staff VALUES (1, NULL)`, `INSERT INTO teams VALUES (1, NULL)`, `INSERT INTO notes VALUES (1)`)
-		} else {
-			b.ok("the first run")
-		}
-		b.source(`UPDATE staff SET team_id = 1`, `UPDATE teams SET lead_id = 1`, `INSERT INTO staff VALUES (2, 1)`, `INSERT INTO notes VALUES (2)`)
-		v := b.run()
-		if v.Status != "failed" || !strings.Contains(v.Error, "staff") || !strings.Contains(v.Error, "teams") {
+		b.plan.Options.Existing = "replace" // which would take the key, rows or not
+		if v := b.run(); v.Status != "failed" || !strings.Contains(strings.ToLower(v.Error), strings.ToLower(other)+".archive references clients (foreign key archive_client)") {
 			b.Fatal(b.show(v))
 		}
-		b.wantIDs(map[string]string{"staff": "1", "teams": "1", "notes": "1"})
+		b.wantIDs(newRows)
+	}},
+	{"tables that point at each other stop the run", func(b *bench) {
+		b.loop()
+		b.source(`INSERT INTO staff VALUES (3, 1)`, `INSERT INTO notes VALUES (2)`)
+		b.refused("staff", "teams", "in a loop")
+		b.wantIDs(map[string]string{"staff": "1 2", "teams": "1", "notes": "1"})
+		b.wantKeys(map[string]string{"staff": "teams", "teams": "staff"})
+	}},
+	{"Replace it: a key from a table outside the run stops it", func(b *bench) {
+		b.shop(nil)
+		b.change()
+		b.plan.Options.Existing = "replace"
+		for _, rule := range []string{"", " ON DELETE CASCADE", " ON DELETE SET NULL"} {
+			b.target(`CREATE TABLE [archive] ({id} ` + b.keyType() + ` NOT NULL PRIMARY KEY, {client_id} ` + b.keyType() + b.refs("archive_client", "client_id", "clients") + rule + `)`)
+			key := b.table("archive").ForeignKeys[0].Name // SQLite's keys have no name of their own
+			b.refused("archive", "clients", key)          // with no rows too: the key would go, or block the drop
+			b.target(`INSERT INTO [archive] VALUES (1, 2)`, `INSERT INTO [archive] VALUES (2, 1)`)
+			b.refused("archive", "clients", key)
+			b.wantIDs(oldRows)
+			b.wantIDs(map[string]string{"archive": "1 2"})
+			if used, err := (&run{dst: b.dst}).anyRow(b.ctx, b.table("archive").Ref, []string{"client_id"}); err != nil || !used {
+				b.Errorf("with%s: archive lost what it points at (%v)", rule, err)
+			}
+			for table, n := range map[string]int{"archive": 1, "bills": 1, "amounts": 1} {
+				if got := len(b.table(table).ForeignKeys); got != n {
+					b.Errorf("with%s: %s has %d foreign keys, want %d", rule, table, got, n)
+				}
+			}
+			b.target(`DROP TABLE [archive]`)
+		}
+		b.ok("the run with nothing outside that references clients")
+		b.wantIDs(newRows)
+	}},
+	{"Replace it: a linked table left out of the plan stops the run", func(b *bench) {
+		b.shop(nil)
+		b.change()
+		b.plan.Options.Existing = "replace"
+		b.plan.Options.Data = false // the tables would go all the same
+		named(b.plan, "amounts").Include = false
+		b.refused("amounts", "bills")
+		b.wantIDs(oldRows)
+		// Nothing outside references the last level.
+		named(b.plan, "amounts").Include, named(b.plan, "bills").Include, named(b.plan, "customers").Include = true, false, false
+		b.plan.Options.Data = true
+		b.ok("the run with only amounts and notes")
+		b.wantIDs(map[string]string{"clients": "1 2", "bills": "1 2 3", "amounts": "2 3", "notes": "1 2"})
+	}},
+	{"Replace it: tables that point at each other are created again", func(b *bench) {
+		b.loop()
+		b.plan.Options.Existing = "replace"
+		b.source(`UPDATE teams SET lead_id = 2`, `INSERT INTO staff VALUES (3, 1)`, `INSERT INTO notes VALUES (2)`)
+		for _, why := range []string{"the second run", "a third run"} {
+			b.ok(why)
+			b.wantIDs(map[string]string{"staff": "1 2 3", "teams": "1", "notes": "1 2"})
+			b.wantKeys(map[string]string{"staff": "teams", "teams": "staff"})
+		}
+	}},
+	{"Replace it: a longer loop with tables around it", func(b *bench) {
+		// a → b → c → a, with two keys from a to b and one to itself; low
+		// hangs on the loop, and the loop on top. b's key to top comes first, so
+		// on SQLite, which numbers keys, it takes the name of the one to c.
+		b.source(`CREATE TABLE top (id INTEGER PRIMARY KEY)`,
+			`CREATE TABLE a (id INTEGER PRIMARY KEY, b_id INTEGER REFERENCES b (id), b_too INTEGER REFERENCES b (id), up INTEGER REFERENCES a (id))`,
+			`CREATE TABLE b (id INTEGER PRIMARY KEY, top_id INTEGER REFERENCES top (id), c_id INTEGER REFERENCES c (id))`,
+			`CREATE TABLE c (id INTEGER PRIMARY KEY, a_id INTEGER REFERENCES a (id))`,
+			`CREATE TABLE low (id INTEGER PRIMARY KEY, a_id INTEGER NOT NULL REFERENCES a (id))`,
+			`INSERT INTO top VALUES (1)`, `INSERT INTO a VALUES (1, NULL, NULL, NULL), (2, NULL, NULL, 1)`, `INSERT INTO c VALUES (1, 1)`, `INSERT INTO b VALUES (1, 1, 1)`,
+			`UPDATE a SET b_id = 1, b_too = 1`, `INSERT INTO low VALUES (1, 2)`)
+		b.set(nil)
+		b.ok("the first run")
+		b.plan.Options.Existing = "replace"
+		b.ok("the second run")
+		b.wantKeys(map[string]string{"a": "a b b", "b": "c top", "c": "a", "low": "a"})
+	}},
+	{"Replace it: a chain of keys that only the target has", func(b *bench) {
+		// b → c → a: the plan knows no keys, so in its order c comes before b
+		// and a before c.
+		b.source(`CREATE TABLE a (id INTEGER PRIMARY KEY, v INTEGER)`, `CREATE TABLE b (id INTEGER PRIMARY KEY, v INTEGER)`, `CREATE TABLE c (id INTEGER PRIMARY KEY, v INTEGER)`,
+			`INSERT INTO a VALUES (1, 1)`, `INSERT INTO b VALUES (1, 1)`, `INSERT INTO c VALUES (1, 1)`)
+		b.set(nil)
+		b.target(`CREATE TABLE [a] ({id} `+b.keyType()+` NOT NULL PRIMARY KEY, {v} `+b.keyType()+`)`,
+			`CREATE TABLE [c] ({id} `+b.keyType()+` NOT NULL PRIMARY KEY, {v} `+b.keyType()+b.refs("c_a", "v", "a")+`)`,
+			`CREATE TABLE [b] ({id} `+b.keyType()+` NOT NULL PRIMARY KEY, {v} `+b.keyType()+b.refs("b_c", "v", "c")+`)`,
+			`INSERT INTO [a] VALUES (1, 1)`, `INSERT INTO [c] VALUES (1, 1)`, `INSERT INTO [b] VALUES (1, 1)`)
+		b.plan.Options.Existing = "replace"
+		b.ok("the run")
+		b.wantKeys(map[string]string{"a": "", "b": "", "c": ""})
+	}},
+	{"Replace it: a looped table that can't be dropped says what it lost", func(b *bench) {
+		if b.dst.engine() != MSSQL {
+			b.Skip("a view that holds on to its table")
+		}
+		b.loop()
+		b.target(`CREATE VIEW [held] WITH SCHEMABINDING AS SELECT {id} FROM [staff]`)
+		b.plan.Options.Existing = "replace"
+		v := b.run()
+		if s := tableRun(v, "staff"); s.Status != "failed" || !strings.Contains(strings.Join(s.Notes, " "), "fk_staff_0") {
+			b.Fatal(b.show(v))
+		}
+		if n := strings.Join(tableRun(v, "teams").Notes, " "); strings.Contains(n, "still there") {
+			b.Errorf("teams was dropped, but says %q", n)
+		}
+		b.wantIDs(map[string]string{"staff": "1 2"})
+	}},
+	{"rows that don't fit a loop's key", func(b *bench) {
+		b.source(`PRAGMA foreign_keys = OFF; CREATE TABLE staff (id INTEGER PRIMARY KEY, team_id INTEGER REFERENCES teams (id)); CREATE TABLE teams (id INTEGER PRIMARY KEY, lead_id INTEGER REFERENCES staff (id));
+			INSERT INTO staff VALUES (1, 7), (2, 1); INSERT INTO teams VALUES (1, 1)`)
+		b.set(nil)
+		b.ok("the run")
+		if n := strings.Join(tableRun(b.last, "staff").Notes, " "); !strings.Contains(n, "foreign key fk_staff_0 was not created") {
+			b.Errorf("staff says %q", n)
+		}
+		b.wantKeys(map[string]string{"staff": "", "teams": "staff"})
+		b.wantIDs(map[string]string{"staff": "1 2", "teams": "1"})
 	}},
 	{"partitions of a linked table belong to it", func(b *bench) {
 		if b.dst.engine() != Postgres {
@@ -563,7 +694,42 @@ var replaceCases = []struct {
 		b.ok("the first run")
 		b.source(`UPDATE events SET day = day + 1`)
 		b.ok("the second run")
+		// Outside the run, its own two keys are named (the first run added one)
+		// and not those of its partitions, which can't be removed on their own.
+		b.plan.Options.Existing = "replace"
+		named(b.plan, "events").Include = false
+		b.refused("events references places")
+		if v := b.run(); strings.Count(v.Error, "events references places") != 2 || strings.Count(v.Error, "references") != 2 {
+			b.Error(v.Error)
+		}
 	}},
+}
+
+// loop runs a migration of two tables that reference each other, with rows
+// that do, and of one table on its own.
+func (b *bench) loop() {
+	b.Helper()
+	b.source(`CREATE TABLE staff (id INTEGER PRIMARY KEY, team_id INTEGER REFERENCES teams (id))`, `CREATE TABLE teams (id INTEGER PRIMARY KEY, lead_id INTEGER REFERENCES staff (id))`,
+		`CREATE TABLE notes (id INTEGER PRIMARY KEY)`,
+		`INSERT INTO staff VALUES (1, NULL)`, `INSERT INTO teams VALUES (1, 1)`, `UPDATE staff SET team_id = 1`, `INSERT INTO staff VALUES (2, 1)`, `INSERT INTO notes VALUES (1)`)
+	b.set(nil)
+	b.ok("the first run")
+	b.wantKeys(map[string]string{"staff": "teams", "teams": "staff"})
+}
+
+// wantKeys checks which tables each table references.
+func (b *bench) wantKeys(want map[string]string) {
+	b.Helper()
+	for table, refs := range want {
+		var got []string
+		for _, fk := range b.table(table).ForeignKeys {
+			got = append(got, fk.RefTable.Name)
+		}
+		slices.Sort(got)
+		if s := strings.Join(got, " "); s != refs {
+			b.Errorf("%s references %q, want %q", table, s, refs)
+		}
+	}
 }
 
 // keyType is the type a source INTEGER gets on the target.
@@ -706,4 +872,25 @@ func TestHoldsBackOnlySoMuch(t *testing.T) {
 	w = newWaiting(tree, cols)
 	w.maxSeen = 2
 	check(w, [][3]any{{1, nil, "1"}, {2, 9, ""}, {3, 1, "3"}, {4, 1, "4 2"}, {5, 6, "5"}})
+}
+
+// The SQL shown for a looped table on SQLite adds its key as the run does.
+func TestPreviewLoop(t *testing.T) {
+	b := localBench(t)
+	b.source(`CREATE TABLE staff (id INTEGER PRIMARY KEY, team_id INTEGER REFERENCES teams (id), boss_id INTEGER REFERENCES staff (id))`,
+		`CREATE TABLE teams (id INTEGER PRIMARY KEY, lead_id INTEGER REFERENCES staff (id))`, `CREATE INDEX staff_team ON staff (team_id)`)
+	b.set(nil)
+	for _, name := range []string{"staff", "teams"} {
+		stmts, err := Preview(b.plan, name, b.dst)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := execOn(b.ctx, b.dst, stmts...); err != nil {
+			t.Fatalf("%v\n%s", err, strings.Join(stmts, ";\n"))
+		}
+	}
+	b.wantKeys(map[string]string{"staff": "staff teams", "teams": "staff"})
+	if n := len(b.table("staff").Indexes); n != 1 {
+		t.Errorf("staff has %d indexes", n)
+	}
 }
