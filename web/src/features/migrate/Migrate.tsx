@@ -519,7 +519,7 @@ function RunView({ id }: { id: string }) {
     const t = v?.tables ?? [];
     const rows = t.reduce((n, x) => n + x.rows, 0);
     const expected = t.reduce((n, x) => n + Math.max(x.total, x.rows), 0);
-    const finished = t.filter((x) => ["done", "failed", "skipped", "cancelled"].includes(x.status)).length;
+    const finished = t.filter((x) => ["done", "failed", "cancelled"].includes(x.status)).length;
     const verified = t.filter((x) => x.verify?.counts === "match" && x.verify.contents !== "differ").length;
     const differ = t.filter((x) => x.verify && (x.verify.counts === "differ" || x.verify.contents === "differ")).length;
     const failed = t.filter((x) => x.status === "failed").length;

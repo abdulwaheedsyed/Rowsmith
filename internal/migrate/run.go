@@ -164,6 +164,8 @@ type run struct {
 	copied   map[string][]string
 	appended map[string]bool
 	failed   map[string]bool
+	skipped  map[string]bool // not loaded, because a table they reference wasn't
+	links    *links          // nil unless the rows of kept tables are replaced
 }
 
 // Run executes the plan. It blocks until the migration ends.
@@ -174,8 +176,9 @@ func (j *Job) Run(ctx context.Context, p *Plan, src, dst Endpoint) {
 	j.mu.Unlock()
 	defer cancel()
 	r := &run{j: j, p: p, src: src, dst: dst, byName: map[string]*TablePlan{}, created: map[string]*driver.Table{}, digests: map[string]*digest{},
-		canons: map[string][]canon{}, copied: map[string][]string{}, appended: map[string]bool{}, failed: map[string]bool{}}
+		canons: map[string][]canon{}, copied: map[string][]string{}, appended: map[string]bool{}, failed: map[string]bool{}, skipped: map[string]bool{}}
 	err := r.all(ctx)
+	r.noteEmptied()
 	j.update(func(v *JobView) {
 		v.Finished = time.Now().UnixMilli()
 		v.Phase = ""
@@ -227,7 +230,6 @@ func (r *run) all(ctx context.Context) error {
 	if len(order) == 0 {
 		return ErrNothing
 	}
-	order = parentsFirst(order, r.byName)
 	// Listing objects is slow on some engines (Oracle's dictionary), so read
 	// the target's names once and keep them current as tables come and go.
 	r.existing = map[string]string{}
@@ -235,6 +237,21 @@ func (r *run) all(ctx context.Context) error {
 		for _, o := range objs {
 			r.existing[strings.ToLower(o.Name)] = o.Name
 		}
+	}
+
+	if err := r.readLinks(ctx, order); err != nil {
+		r.skipRest("")
+		return err
+	}
+	if r.links != nil {
+		order = parentsFirst(order, r.byName, r.links)
+		for _, tp := range order {
+			if r.links.tables[tp.Source.Name] != nil {
+				r.links.order = append(r.links.order, tp.Source.Name)
+			}
+		}
+	} else {
+		order = parentsFirst(order, r.byName, nil)
 	}
 
 	// Replace: drop the existing tables first, children before parents, so
@@ -253,6 +270,12 @@ func (r *run) all(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return nil
 		}
+		if why := r.blocked(tp); why != "" {
+			r.skipped[tp.Source.Name] = true
+			r.j.setTable(tp.Source.Name, func(t *TableRun) { t.Status, t.Error, t.Finished = "skipped", why, time.Now().UnixMilli() })
+			r.j.log("warn", "%s: %s", tp.Source.Name, why)
+			continue
+		}
 		if err := r.table(ctx, tp); err != nil {
 			if ctx.Err() != nil {
 				return nil
@@ -261,7 +284,7 @@ func (r *run) all(ctx context.Context) error {
 			r.j.setTable(tp.Source.Name, func(t *TableRun) { t.Status, t.Error, t.Finished = "failed", err.Error(), time.Now().UnixMilli() })
 			r.j.log("error", "%s: %v", tp.Source.Name, err)
 			if r.p.Options.StopOnError {
-				r.skipRest(order)
+				r.skipRest("stopped after an earlier table failed")
 				break
 			}
 		}
@@ -309,19 +332,20 @@ func (r *run) all(ctx context.Context) error {
 	return nil
 }
 
-func (r *run) skipRest(order []*TablePlan) {
+func (r *run) skipRest(why string) {
 	r.j.update(func(v *JobView) {
 		for _, t := range v.Tables {
 			if t.Status == "waiting" {
-				t.Status, t.Error = "skipped", "stopped after an earlier table failed"
+				t.Status, t.Error = "skipped", why
 			}
 		}
 	})
 }
 
 // parentsFirst orders tables so referenced tables load before the tables
-// that reference them (cycles keep their order).
-func parentsFirst(tables []*TablePlan, byName map[string]*TablePlan) []*TablePlan {
+// that reference them (cycles keep their order). For the tables in links the
+// target's keys count, not the plan's.
+func parentsFirst(tables []*TablePlan, byName map[string]*TablePlan, l *links) []*TablePlan {
 	out := make([]*TablePlan, 0, len(tables))
 	state := map[string]int{} // 1 visiting, 2 done
 	var visit func(t *TablePlan)
@@ -330,8 +354,16 @@ func parentsFirst(tables []*TablePlan, byName map[string]*TablePlan) []*TablePla
 			return
 		}
 		state[t.Source.Name] = 1
-		for _, fk := range t.ForeignKeys {
-			if p, ok := byName[fk.RefTable]; ok && p != t && state[p.Source.Name] == 0 {
+		var parents []string
+		if l != nil && l.tables[t.Source.Name] != nil {
+			parents = l.parents[t.Source.Name]
+		} else {
+			for _, fk := range t.ForeignKeys {
+				parents = append(parents, fk.RefTable)
+			}
+		}
+		for _, name := range parents {
+			if p, ok := byName[name]; ok && p != t && state[name] == 0 {
 				visit(p)
 			}
 		}
@@ -586,8 +618,11 @@ func (r *run) table(ctx context.Context, tp *TablePlan) error {
 		}
 		r.existing[strings.ToLower(ref.Name)] = ref.Name
 	}
-	dt, err := r.dst.Conn.Describe(ctx, ref)
-	if err != nil {
+	var dt *driver.Table
+	var err error
+	if r.linked(tp) {
+		dt = r.links.tables[name]
+	} else if dt, err = r.dst.Conn.Describe(ctx, ref); err != nil {
 		return fmt.Errorf("could not read the new %s: %w", tp.Target, err)
 	}
 	r.created[name] = dt
@@ -687,6 +722,9 @@ func (r *run) copy(ctx context.Context, tp *TablePlan, dt *driver.Table, empty b
 		empty = false
 	}
 	begin := func(first bool) (driver.RowImporter, error) {
+		if first && empty && r.linked(tp) {
+			return r.beginReplacing(ctx, tp, importTable, names)
+		}
 		return bi.BeginImport(ctx, importTable, names, first && empty)
 	}
 	bq := r.src.Conn.(driver.BrowseQuerier)
@@ -703,6 +741,12 @@ func (r *run) copy(ctx context.Context, tp *TablePlan, dt *driver.Table, empty b
 	cp := &copier{cols: cols, dg: newDigest(len(cols)), begin: begin, mongo: docStore(r.src.engine()), couch: r.src.engine() == CouchDB,
 		progress: func(n int64) { r.j.setTable(tp.Source.Name, func(t *TableRun) { t.Rows = n }) }}
 	cp.ctx = ctx
+	if empty && r.linked(tp) {
+		cp.saved = func() { r.replaced(tp) }
+	}
+	if _, ok := bi.(driver.LinkedImporter); ok {
+		cp.waiting = newWaiting(dt, cols)
+	}
 	if cp.imp, err = begin(true); err != nil {
 		return err
 	}
@@ -710,11 +754,15 @@ func (r *run) copy(ctx context.Context, tp *TablePlan, dt *driver.Table, empty b
 	if err == nil {
 		err = cp.err
 	}
+	circle := 0
 	if err == nil {
-		err = cp.flush(true)
+		circle, err = cp.finish()
 	}
 	if err != nil {
 		cp.imp.Rollback()
+		if circle > 0 {
+			err = fmt.Errorf("%w (%d rows of %s point at each other in a circle, which its foreign key may not allow to load)", queryErr(err), circle, tp.Source.Name)
+		}
 		copied := cp.committed
 		if copied > 0 {
 			return fmt.Errorf("%v (the first %d rows were copied; run again with “replace” to start over)", queryErr(err), copied)
@@ -765,6 +813,8 @@ type copier struct {
 	state     int
 	imp       driver.RowImporter
 	begin     func(first bool) (driver.RowImporter, error)
+	saved     func()   // called once, when the first rows are committed
+	waiting   *waiting // nil unless the table references itself
 	batch     [][]any
 	bytes     int
 	since     int
@@ -851,6 +901,7 @@ func (c *copier) Rows(rows [][]any) error {
 		return nil
 	}
 	norm := make([]string, len(c.cols))
+	src := make([]any, len(c.cols))
 	for _, row := range rows {
 		out := make([]any, len(c.cols))
 		for i, col := range c.cols {
@@ -861,7 +912,7 @@ func (c *copier) Rows(rows [][]any) error {
 			if col.src == MongoExtra {
 				v = c.extra(row, v)
 			}
-			norm[i] = normalize(v, col.sk)
+			src[i], norm[i] = v, normalize(v, col.sk)
 			cv, err := col.conv(v)
 			if err != nil {
 				return fmt.Errorf("row %d, column %s: %w", c.dg.Rows+1, col.src, err)
@@ -869,12 +920,14 @@ func (c *copier) Rows(rows [][]any) error {
 			out[i] = cv
 		}
 		c.dg.add(norm)
-		c.batch = append(c.batch, out)
-		c.bytes += driver.RowSize(row)
-		if len(c.batch) >= batchRows || c.bytes >= batchBytes {
-			if err := c.flush(false); err != nil {
+		if c.waiting == nil {
+			if err := c.add(out, driver.RowSize(row)); err != nil {
 				return err
 			}
+			continue
+		}
+		if err := c.addAll(c.waiting.arrive(out, src, c.cols, driver.RowSize(row))); err != nil {
+			return err
 		}
 	}
 	if time.Since(c.last) > 300*time.Millisecond {
@@ -882,6 +935,37 @@ func (c *copier) Rows(rows [][]any) error {
 		c.progress(c.dg.Rows)
 	}
 	return nil
+}
+
+func (c *copier) add(row []any, size int) error {
+	c.batch = append(c.batch, row)
+	c.bytes += size
+	if len(c.batch) >= batchRows || c.bytes >= batchBytes {
+		return c.flush(false)
+	}
+	return nil
+}
+
+func (c *copier) addAll(rows []heldRow) error {
+	for _, h := range rows {
+		if err := c.add(h.row, h.size); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// finish loads what is left and commits. It also returns how many rows
+// point at each other in a circle.
+func (c *copier) finish() (circle int, err error) {
+	if c.waiting != nil {
+		var rows []heldRow
+		rows, circle = c.waiting.rest()
+		if err := c.addAll(rows); err != nil {
+			return circle, err
+		}
+	}
+	return circle, c.flush(true)
 }
 
 func (c *copier) flush(final bool) error {
@@ -895,6 +979,10 @@ func (c *copier) flush(final bool) error {
 	if c.since >= commitEvery || final {
 		if err := c.imp.Commit(); err != nil {
 			return err
+		}
+		if c.saved != nil {
+			c.saved()
+			c.saved = nil
 		}
 		c.committed += int64(c.since)
 		c.since = 0

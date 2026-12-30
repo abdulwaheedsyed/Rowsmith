@@ -230,9 +230,30 @@ function rerunWarning(plan: Plan, D: ReturnType<typeof levelNames>): string {
   if (existingRows === "append") {
     return `A second run into the same target adds the same rows again. ${D.Tables} with a primary key refuse them, and the others end up with every row twice. To refresh the target, choose Replace rows in the review first.`;
   }
-  const copied = new Set(plan.tables.filter((t) => t.include).map((t) => t.source.name));
-  const linked = plan.tables.some((t) => t.include && t.foreignKeys.some((fk) => fk.include && fk.refTable !== t.source.name && copied.has(fk.refTable)));
-  return linked ? `Foreign keys between these ${D.tables} can stop a second run from replacing their rows. “Replace it” creates the ${D.tables} again and doesn't have that problem.` : "";
+  const loop = plan.options.foreignKeys && plan.targetEngine !== "snowflake" ? keyLoop(plan) : []; // Snowflake doesn't enforce its keys
+  return loop.length ? `${loop.slice(0, -1).join(", ")} and ${loop[loop.length - 1]} reference each other in a loop, so a second run stops before it replaces any rows. To rerun it, leave out one of the foreign keys between them in the review first.` : "";
+}
+
+/** The targets of tables whose copied foreign keys lead back to themselves through other tables, or none. */
+function keyLoop(plan: Plan): string[] {
+  const tables = new Map(plan.tables.filter((t) => t.include).map((t) => [t.source.name, t]));
+  const parents = (name: string) => tables.get(name)!.foreignKeys.filter((fk) => fk.include && fk.refTable !== name && tables.has(fk.refTable)).map((fk) => fk.refTable);
+  const above = (name: string) => {
+    const seen = new Set<string>();
+    for (const next = parents(name); next.length;) {
+      const n = next.pop()!;
+      if (!seen.has(n)) {
+        seen.add(n);
+        next.push(...parents(n));
+      }
+    }
+    return seen;
+  };
+  for (const name of tables.keys()) {
+    const up = above(name);
+    if (up.has(name)) return [...up].filter((n) => above(n).has(name)).map((n) => tables.get(n)!.target).sort();
+  }
+  return [];
 }
 
 // ---- What changed -------------------------------------------------------------------------

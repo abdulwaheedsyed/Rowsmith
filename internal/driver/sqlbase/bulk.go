@@ -14,6 +14,14 @@ import (
 // multi-row INSERTs inside one transaction, with values converted exactly as
 // grid edits are.
 func (e *Engine) BeginImport(ctx context.Context, t *driver.Table, cols []string, empty bool) (driver.RowImporter, error) {
+	if empty {
+		return e.BeginImportEmptying(ctx, t, cols, []driver.Emptying{{Ref: t.Ref}})
+	}
+	return e.BeginImportEmptying(ctx, t, cols, nil)
+}
+
+// BeginImportEmptying implements driver.LinkedImporter.
+func (e *Engine) BeginImportEmptying(ctx context.Context, t *driver.Table, cols []string, empty []driver.Emptying) (driver.RowImporter, error) {
 	byName := map[string]*driver.Column{}
 	for i := range t.Columns {
 		byName[t.Columns[i].Name] = &t.Columns[i]
@@ -79,13 +87,25 @@ func (e *Engine) BeginImport(ctx context.Context, t *driver.Table, cols []string
 		im.prefix, im.selects = "INSERT INTO "+target+" ("+strings.Join(names, ", ")+") ", true
 	}
 	im.into = "INTO " + target + " (" + strings.Join(names, ", ") + ") VALUES "
-	if empty {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM "+target); err != nil {
+	for _, em := range empty {
+		if err := e.empty(ctx, tx, em); err != nil {
 			tx.Rollback()
 			return nil, err
 		}
 	}
 	return im, nil
+}
+
+func (e *Engine) empty(ctx context.Context, tx execTx, em driver.Emptying) error {
+	table := e.D.Qualify(em.Ref)
+	for _, c := range em.Unlink {
+		col := e.D.QuoteIdent(c)
+		if _, err := tx.ExecContext(ctx, "UPDATE "+table+" SET "+col+" = NULL WHERE "+col+" IS NOT NULL"); err != nil {
+			return err
+		}
+	}
+	_, err := tx.ExecContext(ctx, "DELETE FROM "+table)
+	return err
 }
 
 type importer struct {

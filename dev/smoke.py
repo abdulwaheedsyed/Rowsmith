@@ -345,8 +345,8 @@ def main():
 
     # The same kind of migration as a template: saved, rerun, and reopened after the source changed.
     stream(c, conns["mysql"], "DROP DATABASE IF EXISTS smoke_tpl;\nCREATE DATABASE smoke_tpl;\n"
-        "CREATE TABLE smoke_tpl.people (id INT PRIMARY KEY, name VARCHAR(40) NOT NULL, note TEXT);\nCREATE TABLE smoke_tpl.visits (id INT PRIMARY KEY, day DATE);\n"
-        "INSERT INTO smoke_tpl.people VALUES (1, 'Ada', NULL), (2, 'Grace', 'x');\nINSERT INTO smoke_tpl.visits VALUES (1, '2026-01-02')", confirm=True)
+        "CREATE TABLE smoke_tpl.people (id INT PRIMARY KEY, name VARCHAR(40) NOT NULL, note TEXT);\nCREATE TABLE smoke_tpl.visits (id INT PRIMARY KEY, person_id INT NOT NULL, day DATE, CONSTRAINT visits_person FOREIGN KEY (person_id) REFERENCES smoke_tpl.people (id));\n"
+        "INSERT INTO smoke_tpl.people VALUES (1, 'Ada', NULL), (2, 'Grace', 'x');\nINSERT INTO smoke_tpl.visits VALUES (1, 2, '2026-01-02')", confirm=True)
     src = {"connectionId": conns["mysql"], "database": "smoke_tpl"}
     _, pr = c.req("POST", "/api/migrations/plan", {"source": src, "target": dst, "options": {"data": True, "indexes": True, "foreignKeys": True,
         "verify": "contents", "existing": "keep", "existingRows": "replace"}}, 200)
@@ -364,10 +364,13 @@ def main():
         assert all(t["verify"]["contents"] == "match" for t in st["progress"]["tables"]), st["progress"]["tables"]
         return [(t["target"], t["rows"]) for t in st["progress"]["tables"]]
     assert sorted(run_template()) == [("persons", 2), ("visits", 1)]
-    stream(c, conns["mysql"], "INSERT INTO smoke_tpl.people VALUES (3, 'Edsger', NULL)", confirm=True)
+    _, visits = c.req("GET", f"/api/c/{tid}/describe?db=smoke_mig&name=visits", expect=200)
+    assert [fk["refTable"]["name"] for fk in visits["foreignKeys"]] == ["persons"], visits["foreignKeys"]
+    # visits references people, so replacing the rows of either has to mind the key.
+    stream(c, conns["mysql"], "INSERT INTO smoke_tpl.people VALUES (3, 'Edsger', NULL);\nUPDATE smoke_tpl.visits SET person_id = 3;\nDELETE FROM smoke_tpl.people WHERE id = 1", confirm=True)
     again = sorted(run_template())
-    assert again == [("persons", 3), ("visits", 1)], again
-    ok(f"migration template MySQL -> TiDB: saved, run, and run again with new rows {again}")
+    assert again == [("persons", 2), ("visits", 1)], again
+    ok(f"migration template MySQL -> TiDB: saved, run, and run again with new rows in tables linked by a foreign key {again}")
     stream(c, conns["mysql"], "ALTER TABLE smoke_tpl.people ADD COLUMN email VARCHAR(60);\nDROP TABLE smoke_tpl.visits;\nCREATE TABLE smoke_tpl.extra (id INT PRIMARY KEY)", confirm=True)
     _, r = c.req("POST", f"/api/migration-templates/{tpl['id']}/run", {}, 409)
     assert r["error"]["code"] == "review_required" and r["error"]["detail"]["reason"] == "changed", r

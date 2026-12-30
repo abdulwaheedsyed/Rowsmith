@@ -318,7 +318,7 @@ func TestParentsFirst(t *testing.T) {
 	self := &TablePlan{Source: driver.ObjectRef{Name: "tree"}, ForeignKeys: []*FKPlan{{RefTable: "tree"}}}
 	by := map[string]*TablePlan{"child": child, "parent": parent, "tree": self}
 	var names []string
-	for _, t := range parentsFirst([]*TablePlan{child, self, parent}, by) {
+	for _, t := range parentsFirst([]*TablePlan{child, self, parent}, by, nil) {
 		names = append(names, t.Source.Name)
 	}
 	if strings.Join(names, ",") != "parent,child,tree" {

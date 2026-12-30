@@ -184,6 +184,22 @@ type BulkImporter interface {
 	BeginImport(ctx context.Context, t *Table, cols []string, empty bool) (RowImporter, error)
 }
 
+// LinkedImporter is implemented by engines that enforce foreign keys. It can
+// empty other tables in the transaction that loads a table's first rows, so
+// all of their rows come back when those rows fail.
+type LinkedImporter interface {
+	BulkImporter
+	// BeginImportEmptying is BeginImport after emptying tables, in order.
+	BeginImportEmptying(ctx context.Context, t *Table, cols []string, empty []Emptying) (RowImporter, error)
+}
+
+// Emptying is a table to delete every row of. Unlink names nullable columns
+// to set to NULL first: rows that point at each other can stop the delete.
+type Emptying struct {
+	Ref    ObjectRef
+	Unlink []string
+}
+
 // RowImporter receives rows whose values are in column order and shaped like
 // grid edits (strings, numbers, booleans, nil, {"$bin": …}, GeoJSON…).
 type RowImporter interface {
