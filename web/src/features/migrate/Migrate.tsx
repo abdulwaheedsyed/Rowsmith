@@ -1,8 +1,8 @@
-import { Fragment, useEffect, useMemo, useState } from "react";
-import { Link, useRoute } from "wouter";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useRoute, useSearch } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  ArrowLeft, ArrowRight, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleX, Code2, Database, History as HistoryIcon, Loader2, Square, TriangleAlert,
+  ArrowLeft, ArrowRight, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleX, Code2, Database, History as HistoryIcon, LayoutTemplate, Loader2, Square, TriangleAlert,
 } from "lucide-react";
 import { ApiError, post } from "../../lib/api";
 import { useConnections, useDatabases, useDriver, useDrivers, useSchemas } from "../../lib/queries";
@@ -13,37 +13,43 @@ import { go } from "../../lib/nav";
 import { Alert, Button, Dialog, Empty, EngineBadge, Env, Spinner, Tip } from "../../components/ui";
 import { highlightSQL } from "../ai/Markdown";
 import {
-  defaultOptions, ENGINE_NAMES, useMigration, useMigrations, type ColumnPlan, type Endpoint, type MigrateOptions, type Migration, type Plan, type PlanResponse,
-  type TablePlan, type TableRun,
+  defaultOptions, ENGINE_NAMES, useMigration, useMigrations, useTemplate, type ColumnPlan, type Endpoint, type MigrateOptions, type Migration, type Plan, type PlanResponse,
+  type TablePlan, type TableRun, type Template, type TemplateSide,
 } from "./api";
+import { canOpen, ChangesPanel, sideProblem, TemplateDialog, TemplateList, VisibilityBadge } from "./Templates";
 import "./migrate.css";
 
 export function Migrate({ me }: { me: Me }) {
   const [, params] = useRoute<{ id: string }>("/migrate/:id");
+  const search = useSearch();
   if (params?.id) return <RunView id={params.id} />;
-  return <Wizard me={me} />;
+  return <Wizard key={search} me={me} search={search} />; // a new address starts over
 }
 
 const empty = (): Endpoint => ({ connectionId: "", database: "", schema: "" });
 
-function fromQuery(): Endpoint {
-  const q = new URLSearchParams(location.search);
-  return { connectionId: q.get("from") ?? "", database: q.get("db") ?? "", schema: q.get("schema") ?? "" };
-}
+const usableSide = (s: TemplateSide): Endpoint => (s.state === "ok" ? { connectionId: s.connectionId, database: s.database, schema: s.schema } : empty());
 
-function Wizard({ me }: { me: Me }) {
-  const [src, setSrc] = useState<Endpoint>(fromQuery);
+function Wizard({ me, search }: { me: Me; search: string }) {
+  const query = new URLSearchParams(search);
+  const opened = useTemplate(query.get("template") ?? "");
+  // A plan saved as a template goes on as that template.
+  const [saved, setSaved] = useState<Template>();
+  const template = saved ?? opened.data;
+  const [src, setSrc] = useState<Endpoint>({ connectionId: query.get("from") ?? "", database: query.get("db") ?? "", schema: query.get("schema") ?? "" });
   const [dst, setDst] = useState<Endpoint>(empty);
   const [planning, setPlanning] = useState(false);
   const [error, setError] = useState("");
   const [resp, setResp] = useState<PlanResponse | null>(null);
-  const [options, setOptions] = useState<MigrateOptions>(defaultOptions);
+  const [options, setOptions] = useState<MigrateOptions>(); // unset: the template's, or the defaults
 
-  const plan = async (opts = options) => {
+  const plan = async (opts = options, source = src, target = dst) => {
     setPlanning(true);
     setError("");
     try {
-      const r = await post<PlanResponse>("migrations/plan", { source: src, target: dst, options: opts });
+      const r = template
+        ? await post<PlanResponse>(`migration-templates/${template.id}/plan`, { source, target, options: opts })
+        : await post<PlanResponse>("migrations/plan", { source, target, options: opts ?? defaultOptions() });
       setResp(r);
       setOptions(r.plan.options);
     } catch (e) {
@@ -53,42 +59,64 @@ function Wizard({ me }: { me: Me }) {
     }
   };
 
+  // Opening a template goes straight to its review, unless a connection has to be chosen first.
+  const [opening, setOpening] = useState(query.has("template"));
+  const planned = useRef(false);
+  const ready = opened.isFetchedAfterMount ? opened.data : undefined;
+  useEffect(() => {
+    if (!ready || planned.current) return;
+    planned.current = true;
+    const source = usableSide(ready.source), target = usableSide(ready.target);
+    setSrc(source);
+    setDst(target);
+    if (ready.canRun) plan(undefined, source, target).finally(() => setOpening(false));
+    else setOpening(false);
+  }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (resp) {
     return (
       <div className="page migrate">
         <PlanReview resp={resp} src={src} dst={dst} onChange={(plan) => setResp({ ...resp, plan })} onBack={() => setResp(null)}
-          onReplan={(opts) => plan(opts)} replanning={planning} />
+          onReplan={(opts) => plan(opts)} replanning={planning} template={template} onSaved={(t) => { setSaved(t); setResp({ ...resp, changes: undefined }); }} />
       </div>
     );
   }
+  if (opened.error) return <div className="page"><Empty icon={<LayoutTemplate />} title="Template not found" action={<Button onClick={() => go("/migrate")}>All migrations</Button>}>It was deleted, or it isn't shared with you.</Empty></div>;
+  if (opening) {
+    return <div className="page migrate tplwait"><Spinner large /><p className="muted">Reading the source as it is now…</p></div>;
+  }
+  const problems = template ? [sideProblem(template, "source"), sideProblem(template, "target")].filter(Boolean) : [];
   const same = src.connectionId && src.connectionId === dst.connectionId && src.database === dst.database && src.schema === dst.schema;
   return (
     <div className="page migrate">
+      {template && <Link href="/migrate" className="backlink"><ArrowLeft size={14} /> Migrations</Link>}
       <header className="page__head">
         <div>
-          <h1 className="page__title display">Migrate</h1>
-          <p className="page__sub">Copy tables and their rows to another server, on the same engine or a different one. You review every type before anything runs.</p>
+          <h1 className="page__title display">{template ? template.name : "Migrate"}</h1>
+          <p className="page__sub">{template ? template.description || "A saved migration. You review what changed before anything runs." : "Copy tables and their rows to another server, on the same engine or a different one. You review every type before anything runs."}</p>
         </div>
       </header>
+      {problems.map((p) => <Alert key={p} kind="warn">{p}</Alert>)}
       <section className="bridge">
-        <EndpointPicker label="From" value={src} onChange={setSrc} role="source" />
+        <EndpointPicker label="From" value={src} onChange={setSrc} role="source" engine={template?.source.engine} />
         <div className="bridge__arrow" aria-hidden><ArrowRight /></div>
-        <EndpointPicker label="To" value={dst} onChange={setDst} role="target" />
+        <EndpointPicker label="To" value={dst} onChange={setDst} role="target" engine={template?.target.engine} />
       </section>
       {error && <Alert kind="danger">{error}</Alert>}
       {same && <Alert kind="warn">The source and the target are the same. Choose another database or schema to copy into.</Alert>}
       <div className="migrate__go">
-        <Button variant="primary" size="lg" onClick={() => plan()} loading={planning} disabled={!src.connectionId || !dst.connectionId || !!same}>
+        <Button variant="primary" size="lg" onClick={() => plan()} loading={planning} disabled={!src.connectionId || !dst.connectionId || !!same || (!!template && !canOpen(template))}>
           Plan the migration
         </Button>
         <span className="faint">Reads the source's tables and proposes how to create them on the target. Nothing changes yet.</span>
       </div>
-      <HistoryList me={me} />
+      {!template && <TemplateList meId={me.user.id} />}
+      {!template && <HistoryList me={me} />}
     </div>
   );
 }
 
-function EndpointPicker({ label, value, onChange, role }: { label: string; value: Endpoint; onChange(e: Endpoint): void; role: "source" | "target" }) {
+function EndpointPicker({ label, value, onChange, role, engine }: { label: string; value: Endpoint; onChange(e: Endpoint): void; role: "source" | "target"; engine?: string }) {
   const conns = useConnections();
   const conn = conns.data?.find((c) => c.id === value.connectionId);
   const drv = useDriver(conn?.driver);
@@ -98,7 +126,7 @@ function EndpointPicker({ label, value, onChange, role }: { label: string; value
   const usable = (c: Connection) => role === "source" || (c.access !== "read" && !c.readOnly && c.driver !== "bigquery");
   const drivers = useDrivers();
   // Key-value stores hold keys, not tables, so they cannot be migrated.
-  const list = (conns.data ?? []).filter((c) => !drivers.data?.find((d) => d.id === c.driver)?.caps.keys).sort((a, b) => a.name.localeCompare(b.name));
+  const list = (conns.data ?? []).filter((c) => (!engine || c.driver === engine) && !drivers.data?.find((d) => d.id === c.driver)?.caps.keys).sort((a, b) => a.name.localeCompare(b.name));
   useEffect(() => {
     // Pick the connection's default database once its list arrives.
     if (drv?.caps.databases && !value.database && dbs.data?.length && conn) {
@@ -139,6 +167,7 @@ function EndpointPicker({ label, value, onChange, role }: { label: string; value
           )}
         </div>
       )}
+      {!conn && engine && <p className="endpoint__hint faint">The template needs a {ENGINE_NAMES[engine] ?? engine} connection here.</p>}
       {conn && <p className="endpoint__hint faint">{role === "target" ? "Tables are created here. Create the database or schema first if it does not exist." : `${drv?.name ?? ""} · ${conn.params?.host ?? conn.params?.file ?? ""}`}</p>}
     </div>
   );
@@ -154,8 +183,9 @@ function attention(t: TablePlan) {
   return t.columns.filter((c) => c.include && c.lossy).length + t.indexes.filter((i) => !i.include && i.note).length + t.notes.length;
 }
 
-function PlanReview({ resp, src, dst, onChange, onBack, onReplan, replanning }: {
+function PlanReview({ resp, src, dst, onChange, onBack, onReplan, replanning, template, onSaved }: {
   resp: PlanResponse; src: Endpoint; dst: Endpoint; onChange(p: Plan): void; onBack(): void; onReplan(o: MigrateOptions): void; replanning: boolean;
+  template?: Template; onSaved(t: Template): void;
 }) {
   const qc = useQueryClient();
   const plan = resp.plan;
@@ -165,6 +195,7 @@ function PlanReview({ resp, src, dst, onChange, onBack, onReplan, replanning }: 
   const [confirm, setConfirm] = useState<{ name: string; production: boolean; replacing: boolean } | null>(null);
   const [typed, setTyped] = useState("");
   const [starting, setStarting] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   // Document stores keep no column types or foreign keys: values keep the source's types.
   const schemaless = plan.targetEngine === "mongodb" || plan.targetEngine === "couchdb";
@@ -195,14 +226,17 @@ function PlanReview({ resp, src, dst, onChange, onBack, onReplan, replanning }: 
   const rows = included.reduce((n, t) => n + (t.rows ?? 0), 0);
   const flagged = included.reduce((n, t) => n + attention(t), 0);
   const existing = included.filter((t) => t.exists);
+  const changes = resp.changes ?? [];
+  const isNew = (t: TablePlan, column?: string) => changes.some((c) => c.kind === (column ? "column_new" : "table_new") && c.table === t.source.name && (!column || c.name === column));
   const shown = plan.tables.filter((t) => !filter || `${t.source.name} ${t.target}`.toLowerCase().includes(filter.toLowerCase()));
 
   const start = async (confirmName?: string) => {
     setStarting(true);
     setError("");
     try {
-      const r = await post<{ id: string }>("migrations", { source: src, target: dst, plan, confirm: confirmName });
+      const r = await post<{ id: string }>("migrations", { source: src, target: dst, plan, confirm: confirmName, template: template?.id });
       qc.invalidateQueries({ queryKey: ["migrations"] });
+      qc.invalidateQueries({ queryKey: ["migration-templates"] });
       go(`/migrate/${r.id}`);
     } catch (e) {
       if (e instanceof ApiError && e.code === "confirm_required") {
@@ -229,6 +263,12 @@ function PlanReview({ resp, src, dst, onChange, onBack, onReplan, replanning }: 
   return (
     <>
       <button className="backlink" onClick={onBack}><ArrowLeft size={14} /> Change source or target</button>
+      {template && (
+        <div className="tplhead">
+          <LayoutTemplate size={18} /><h1 className="display">{template.name}</h1><VisibilityBadge t={template} />
+          {template.description && <span className="muted">{template.description}</span>}
+        </div>
+      )}
       <header className="planhead">
         <div className="planhead__side">
           <EngineBadge driver={plan.sourceEngine} size={40} />
@@ -246,6 +286,7 @@ function PlanReview({ resp, src, dst, onChange, onBack, onReplan, replanning }: 
         </div>
       </header>
       {plan.warnings.map((w) => <Alert key={w} kind="warn">{w}</Alert>)}
+      {template && resp.changes && <ChangesPanel changes={changes} plan={plan} update={update} />}
 
       <section className="card pcard planopts">
         <div className="planopts__row">
@@ -320,12 +361,13 @@ function PlanReview({ resp, src, dst, onChange, onBack, onReplan, replanning }: 
                 <input className="input input--mono ptable__target" value={t.target} onChange={(e) => update((p) => { p.tables[ti].target = e.target.value; })} aria-label={`Target name for ${t.source.name}`} disabled={!t.include} />
                 <span className="ptable__rows faint">{t.rows != null ? `${int(t.rows)} rows` : ""}</span>
                 <span className="ptable__badges">
+                  {isNew(t) && <span className="pbadge pbadge--new">new</span>}
                   {t.exists && <Tip label={plan.options.existing === "replace" ? "Exists on the target and will be replaced" : plan.options.existing === "keep" ? "Exists on the target; rows go into it" : "Exists on the target: choose Replace or Keep above"}><span className={`pbadge ${plan.options.existing === "fail" ? "pbadge--danger" : "pbadge--warn"}`}>exists</span></Tip>}
                   {n > 0 && <span className="pbadge pbadge--warn">{n} to check</span>}
                 </span>
                 <Tip label="Show the SQL that creates it"><Button size="sm" variant="ghost" icon onClick={() => showSQL(t)} aria-label="Preview SQL" disabled={!t.include}><Code2 /></Button></Tip>
               </div>
-              {isOpen && <TableDetail t={t} plan={plan} onChange={(fn) => update((p) => fn(p.tables[ti]))} />}
+              {isOpen && <TableDetail t={t} plan={plan} isNew={(c) => isNew(t, c)} onChange={(fn) => update((p) => fn(p.tables[ti]))} />}
             </div>
           );
         })}
@@ -339,10 +381,12 @@ function PlanReview({ resp, src, dst, onChange, onBack, onReplan, replanning }: 
           <span>{included.length} {included.length === 1 ? "table" : "tables"}{plan.options.data ? `, ≈ ${int(rows)} rows` : ", structure only"} into <b>{resp.target.label}</b></span>
           <span className="spacer" />
           <Button onClick={onBack}>Cancel</Button>
+          <Button onClick={() => setSaving(true)} disabled={!included.length}><LayoutTemplate /> {template?.canEdit ? "Update template" : "Save as template"}</Button>
           <Button variant="primary" onClick={() => start()} loading={starting} disabled={!included.length}>Start migration</Button>
         </div>
       </div>
 
+      {saving && <TemplateDialog template={template} reviewed={{ plan, source: src, target: dst }} onClose={() => setSaving(false)} onSaved={onSaved} />}
       <Dialog open={!!preview} onOpenChange={(o) => !o && setPreview(null)} title={`SQL for ${preview?.table ?? ""}`} width="wide"
         description={`What Rowsmith runs on the target: the ${T.table} first, then its indexes and keys once the rows are in.`}>
         {preview?.error ? <Alert kind="danger">{preview.error}</Alert> : !preview?.statements ? <Spinner /> : (
@@ -359,7 +403,7 @@ function PlanReview({ resp, src, dst, onChange, onBack, onReplan, replanning }: 
   );
 }
 
-function TableDetail({ t, plan, onChange }: { t: TablePlan; plan: Plan; onChange(fn: (t: TablePlan) => void): void }) {
+function TableDetail({ t, plan, isNew, onChange }: { t: TablePlan; plan: Plan; isNew(column: string): boolean; onChange(fn: (t: TablePlan) => void): void }) {
   // Document stores keep no column types or foreign keys: values keep the source's types.
   const schemaless = plan.targetEngine === "mongodb" || plan.targetEngine === "couchdb";
   return (
@@ -376,7 +420,7 @@ function TableDetail({ t, plan, onChange }: { t: TablePlan; plan: Plan; onChange
           <span>Notes</span>
         </div>
         {t.columns.map((c, ci) => (
-          <ColumnRow key={c.source} c={c} pk={t.primaryKey.includes(c.source)} schemaless={schemaless} choices={plan.typeChoices}
+          <ColumnRow key={c.source} c={c} fresh={isNew(c.source)} pk={t.primaryKey.includes(c.source)} schemaless={schemaless} choices={plan.typeChoices}
             onChange={(fn) => onChange((tt) => fn(tt.columns[ci]))} />
         ))}
       </div>
@@ -406,13 +450,13 @@ function TableDetail({ t, plan, onChange }: { t: TablePlan; plan: Plan; onChange
   );
 }
 
-function ColumnRow({ c, pk, schemaless, choices, onChange }: { c: ColumnPlan; pk: boolean; schemaless: boolean; choices: string[]; onChange(fn: (c: ColumnPlan) => void): void }) {
+function ColumnRow({ c, pk, fresh, schemaless, choices, onChange }: { c: ColumnPlan; pk: boolean; fresh: boolean; schemaless: boolean; choices: string[]; onChange(fn: (c: ColumnPlan) => void): void }) {
   const list = `types-${choices.length}`;
   return (
     <div className={`pcol ${c.include ? "" : "is-off"} ${c.lossy ? "is-lossy" : ""}`} role="row">
       <input type="checkbox" checked={c.include} disabled={pk} onChange={(e) => onChange((x) => { x.include = e.target.checked; })} aria-label={`Include ${c.source}`}
         title={pk ? "Part of the primary key" : undefined} />
-      <span className="pcol__src"><span className="mono">{c.source}</span>{pk && <span className="pbadge">key</span>}<span className="faint mono pcol__type">{c.sourceType}</span></span>
+      <span className="pcol__src"><span className="mono">{c.source}</span>{pk && <span className="pbadge">key</span>}{fresh && <span className="pbadge pbadge--new">new</span>}<span className="faint mono pcol__type">{c.sourceType}</span></span>
       <ArrowRight className="pcol__arrow" />
       <input className="input input--mono" value={c.target} onChange={(e) => onChange((x) => { x.target = e.target.value; })} disabled={!c.include} aria-label={`Target name for ${c.source}`} />
       {!schemaless && (
@@ -504,7 +548,7 @@ function RunView({ id }: { id: string }) {
           <h1 className="page__title display runhead__title">
             {running ? (v?.phase || "Starting") : m.status === "done" ? "Migration finished" : m.status === "cancelled" ? "Migration stopped" : m.status === "interrupted" ? "Interrupted by a restart" : "Migration finished with errors"}
           </h1>
-          <p className="page__sub">Started {ago(m.startedAt)} by {m.userName} · {duration(elapsed)}</p>
+          <p className="page__sub">Started {ago(m.startedAt)} by {m.userName} · {duration(elapsed)}{m.templateId && <> · from <Link href={`/migrate?template=${m.templateId}`}>{m.templateName}</Link></>}</p>
         </div>
         {running && <Button onClick={cancel}><Square /> Stop</Button>}
       </header>

@@ -10,6 +10,7 @@ The changes in each release of Rowsmith™. Versions follow [Semantic Versioning
 
 ### Changes
 
+- A migration can be saved as a template and run again without setting it up. The template keeps the source and target connections, the options, and the choices from the plan review: which tables, columns, indexes and foreign keys to copy, their new names and their types. It points to saved connections and never holds a password, so running one takes the same access as any other migration. Opening a template plans it from the source as it is now and lists what changed since it was saved. *Run now* skips the review if nothing changed and nothing needs confirming; otherwise it opens the review. Templates are private or shared with the team, and can be edited, duplicated and deleted.
 - The navigator, the database overview, the search bar, the grid's menus, dialogs and the migration plan's target say index, collection or key instead of table for Elasticsearch, OpenSearch, MongoDB, Redis and Valkey, and database for CouchDB.
 - The structure diagram's own colours follow Rowsmith's theme when it differs from the system's. Its minimap shows the tables, and tables and relationships focused with the keyboard get a focus ring.
 

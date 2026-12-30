@@ -22,6 +22,7 @@ export interface MigrateOptions {
 export interface ColumnPlan {
   source: string;
   sourceType: string;
+  sourceNullable: boolean;
   target: string;
   type: string;
   nullable: boolean;
@@ -97,6 +98,48 @@ export interface PlanResponse {
   plan: Plan;
   source: Side;
   target: Side;
+  changes?: Change[]; // with a template: what changed since it was saved
+}
+
+/** Something about the source that isn't as it was when a template was saved. */
+export interface Change {
+  kind: "table_missing" | "table_unreadable" | "table_new" | "table_blocked" | "column_missing" | "column_new" | "column_type" | "column_nullable"
+    | "index_missing" | "index_new" | "key_missing" | "key_new";
+  table: string;
+  name?: string;
+  was?: string;
+  now?: string;
+  kept?: string;
+  proposed?: string;
+  reason?: string;
+  included: boolean;
+}
+
+export interface TemplateSide {
+  connectionId: string; // empty, like the names, when it can't be opened
+  name: string;
+  engine: string;
+  database: string;
+  schema: string;
+  state: "ok" | "deleted" | "no_access" | "read_only" | "other_engine";
+}
+
+export interface Template {
+  id: string;
+  name: string;
+  description: string;
+  visibility: "private" | "team";
+  ownerId: string;
+  ownerName: string;
+  source: TemplateSide;
+  target: TemplateSide;
+  tables: number;
+  newTables: boolean;
+  canEdit: boolean;
+  canRun: boolean;
+  lastRun?: { id: string; status: Migration["status"]; startedAt: number };
+  createdAt: number;
+  updatedAt: number;
 }
 
 export interface Verification {
@@ -147,6 +190,8 @@ export interface Migration {
   finishedAt: number;
   progress?: JobView;
   plan?: Plan;
+  templateId?: string;
+  templateName?: string;
 }
 
 export const useMigrations = (all: boolean) =>
@@ -156,6 +201,13 @@ export const useMigrations = (all: boolean) =>
 export const useMigration = (id: string) =>
   useQuery({ queryKey: ["migration", id], queryFn: () => get<Migration>(`migrations/${id}`),
     refetchInterval: (q) => (q.state.data?.status === "running" ? 700 : false) });
+
+export const useTemplates = () =>
+  useQuery({ queryKey: ["migration-templates"], queryFn: () => get<Template[]>("migration-templates"),
+    refetchInterval: (q) => (q.state.data?.some((t) => t.lastRun?.status === "running") ? 2000 : false) });
+
+export const useTemplate = (id: string) =>
+  useQuery({ queryKey: ["migration-templates", id], queryFn: () => get<Template>(`migration-templates/${id}`), enabled: !!id, refetchOnMount: "always" });
 
 export const defaultOptions = (): MigrateOptions => ({
   nameCase: "", existing: "fail", existingRows: "append", data: true, indexes: true, foreignKeys: true, objects: false, verify: "contents", stopOnError: false,

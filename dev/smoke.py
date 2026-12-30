@@ -342,6 +342,43 @@ def main():
     done = [(t["source"], t["status"], (t.get("verify") or {}).get("contents")) for t in st["progress"]["tables"]]
     assert st["progress"]["status"] == "done" and all(x[1] == "done" and x[2] == "match" for x in done), done
     ok(f"migration MySQL -> TiDB: {done}, shapes as GeoJSON")
+
+    # The same kind of migration as a template: saved, rerun, and reopened after the source changed.
+    stream(c, conns["mysql"], "DROP DATABASE IF EXISTS smoke_tpl;\nCREATE DATABASE smoke_tpl;\n"
+        "CREATE TABLE smoke_tpl.people (id INT PRIMARY KEY, name VARCHAR(40) NOT NULL, note TEXT);\nCREATE TABLE smoke_tpl.visits (id INT PRIMARY KEY, day DATE);\n"
+        "INSERT INTO smoke_tpl.people VALUES (1, 'Ada', NULL), (2, 'Grace', 'x');\nINSERT INTO smoke_tpl.visits VALUES (1, '2026-01-02')", confirm=True)
+    src = {"connectionId": conns["mysql"], "database": "smoke_tpl"}
+    _, pr = c.req("POST", "/api/migrations/plan", {"source": src, "target": dst, "options": {"data": True, "indexes": True, "foreignKeys": True,
+        "verify": "contents", "existing": "keep", "existingRows": "replace"}}, 200)
+    people = next(t for t in pr["plan"]["tables"] if t["source"]["name"] == "people")
+    people["target"], people["columns"][1]["type"] = "persons", "varchar(80)"
+    _, tpl = c.req("POST", "/api/migration-templates", {"name": "Smoke template", "visibility": "team", "source": src, "target": dst, "plan": pr["plan"]}, 201)
+    assert tpl["tables"] == 2 and tpl["canRun"] and PW not in json.dumps(tpl) and "varchar(80)" not in json.dumps(tpl), tpl
+    def run_template():
+        _, m = c.req("POST", f"/api/migration-templates/{tpl['id']}/run", {}, 202)
+        for _ in range(120):
+            _, st = c.req("GET", f"/api/migrations/{m['id']}", expect=200)
+            if st["status"] != "running": break
+            time.sleep(0.5)
+        assert st["status"] == "done" and st["templateName"] == "Smoke template", st
+        assert all(t["verify"]["contents"] == "match" for t in st["progress"]["tables"]), st["progress"]["tables"]
+        return [(t["target"], t["rows"]) for t in st["progress"]["tables"]]
+    assert sorted(run_template()) == [("persons", 2), ("visits", 1)]
+    stream(c, conns["mysql"], "INSERT INTO smoke_tpl.people VALUES (3, 'Edsger', NULL)", confirm=True)
+    again = sorted(run_template())
+    assert again == [("persons", 3), ("visits", 1)], again
+    ok(f"migration template MySQL -> TiDB: saved, run, and run again with new rows {again}")
+    stream(c, conns["mysql"], "ALTER TABLE smoke_tpl.people ADD COLUMN email VARCHAR(60);\nDROP TABLE smoke_tpl.visits;\nCREATE TABLE smoke_tpl.extra (id INT PRIMARY KEY)", confirm=True)
+    _, r = c.req("POST", f"/api/migration-templates/{tpl['id']}/run", {}, 409)
+    assert r["error"]["code"] == "review_required" and r["error"]["detail"]["reason"] == "changed", r
+    _, pr = c.req("POST", f"/api/migration-templates/{tpl['id']}/plan", {}, 200)
+    changes = sorted((x["kind"], x["table"], x["included"]) for x in pr["changes"])
+    # The kept table on the target has no such column, so the new one waits for a decision.
+    assert changes == [("column_new", "people", False), ("table_missing", "visits", False), ("table_new", "extra", False)], pr["changes"]
+    people = next(t for t in pr["plan"]["tables"] if t["source"]["name"] == "people")
+    assert people["target"] == "persons" and people["columns"][1]["type"] == "varchar(80)", people
+    ok(f"migration template reopened after the source changed: {changes}")
+    stream(c, conns["mysql"], "DROP DATABASE smoke_tpl", confirm=True)
     stream(c, tid, "DROP DATABASE smoke_mig", confirm=True)
 
     # Redis Cluster: keys from every primary, edits and commands routed by key.
@@ -737,6 +774,13 @@ def main():
     _, lst = v.req("GET", "/api/connections", expect=200)
     assert len(lst) == 1 and lst[0]["access"] == "read" and "password" not in json.dumps(lst[0]), lst
     ok("viewer sees only the shared connection, capped to read access, no secrets")
+    _, tpls = v.req("GET", "/api/migration-templates", expect=200)
+    shared = next(t for t in tpls if t["id"] == tpl["id"])
+    assert shared["source"]["state"] == "ok" and shared["target"]["state"] == "no_access" and shared["target"]["name"] == "" and not shared["canRun"], shared
+    v.req("POST", f"/api/migration-templates/{tpl['id']}/run", {}, 403)
+    v.req("DELETE", f"/api/migration-templates/{tpl['id']}", expect=403)
+    c.req("DELETE", f"/api/migration-templates/{tpl['id']}", expect=200)
+    ok("viewer: a team template hides the connection they can't open, and can't be run or deleted")
     code, ev = stream(v, conns["mysql"], "SELECT COUNT(*) FROM customers; DELETE FROM customers WHERE id = 2", database="shop")
     errs = [e["error"]["message"] for e in ev if e["t"] == "stmtEnd" and e.get("error")]
     assert errs and "read-only" in errs[0], ev; ok("viewer: write blocked -> " + errs[0][:70])

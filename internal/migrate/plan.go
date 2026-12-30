@@ -63,6 +63,8 @@ type Plan struct {
 	Warnings     []string            `json:"warnings"`
 	TypeChoices  []string            `json:"typeChoices"` // the target's column types, for the editor
 	Design       *driver.TableDesign `json:"design,omitempty"`
+
+	existing map[string]bool // lower-cased names on the target
 }
 
 type ObjectNote struct {
@@ -90,6 +92,7 @@ type TablePlan struct {
 type ColumnPlan struct {
 	Source          string   `json:"source"`
 	SourceType      string   `json:"sourceType"`
+	SourceNullable  bool     `json:"sourceNullable"`
 	Target          string   `json:"target"`
 	Type            string   `json:"type"`
 	Nullable        bool     `json:"nullable"`
@@ -222,6 +225,7 @@ func BuildPlan(ctx context.Context, src, dst Endpoint, opts Options) (*Plan, err
 	}
 
 	existing := map[string]bool{}
+	p.existing = existing
 	if dobjs, err := dst.Conn.Objects(ctx, dst.Scope); err == nil {
 		for _, o := range dobjs {
 			existing[strings.ToLower(o.Name)] = true
@@ -362,7 +366,8 @@ func planTable(src, dst Endpoint, t target, st *driver.Table, opts Options, name
 		colNames[strings.ToLower(c.Name)] = true
 	}
 	for _, c := range st.Columns {
-		cp := &ColumnPlan{Source: c.Name, SourceType: c.Type, Target: clipIdent(dEng, applyCase(c.Name, opts.NameCase)), Nullable: c.Nullable,
+		cp := &ColumnPlan{Source: c.Name, SourceType: c.Type, SourceNullable: c.Nullable,
+			Target: clipIdent(dEng, applyCase(c.Name, opts.NameCase)), Nullable: c.Nullable,
 			Include: true, Notes: []string{}}
 		k := canonOf(sEng, c)
 		if same {
