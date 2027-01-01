@@ -224,7 +224,7 @@ services:
       retries: 100
 
   cockroach:
-    image: cockroachdb/cockroach:latest-v26.3
+    image: cockroachdb/cockroach:latest-v26.4
     # Secure mode with generated certificates; rowsmith signs in with a
     # password over TLS, as on CockroachDB Cloud.
     command: start-single-node
@@ -347,7 +347,7 @@ services:
   # ScyllaDB in developer mode on one core, with password sign-in. It has
   # no default superuser: rowsmith is created at first start.
   scylla:
-    image: scylladb/scylla:2026.3.6
+    image: scylladb/scylla:2026.4.2
     environment:
       PW: ${DEV_DB_PASSWORD}
     entrypoint:
@@ -362,7 +362,7 @@ services:
     networks: [dev]
 
   scylla-seed:
-    image: scylladb/scylla:2026.3.6
+    image: scylladb/scylla:2026.4.2
     depends_on:
       scylla: { condition: service_started }
     environment:
@@ -391,7 +391,7 @@ services:
 
   # Elasticsearch with password sign-in over plain HTTP.
   elasticsearch:
-    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.7
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.6.0
     environment:
       discovery.type: single-node
       ES_JAVA_OPTS: -Xms512m -Xmx512m
@@ -404,7 +404,7 @@ services:
     networks: [dev]
 
   elasticsearch-seed:
-    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.7
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.6.0
     depends_on:
       elasticsearch: { condition: service_started }
     environment:
@@ -421,7 +421,7 @@ services:
 
   # OpenSearch with its demo certificates (HTTPS) and the admin user.
   opensearch:
-    image: opensearchproject/opensearch:3.9.0
+    image: opensearchproject/opensearch:3.10.1
     environment:
       discovery.type: single-node
       OPENSEARCH_JAVA_OPTS: -Xms512m -Xmx512m
@@ -430,7 +430,7 @@ services:
     networks: [dev]
 
   opensearch-seed:
-    image: opensearchproject/opensearch:3.9.0
+    image: opensearchproject/opensearch:3.10.1
     depends_on:
       opensearch: { condition: service_started }
     environment:
@@ -453,7 +453,7 @@ services:
     networks: [dev]
 
   dynamodb-seed:
-    image: amazon/aws-cli:2.40.4
+    image: amazon/aws-cli:2.44.3
     depends_on:
       dynamodb: { condition: service_started }
     environment:
@@ -496,7 +496,7 @@ services:
   # A small lake: SeaweedFS as S3, an Iceberg REST catalog, and Trino with
   # iceberg, delta, hive (plain Parquet/ORC/CSV files) and tpch catalogs.
   seaweedfs:
-    image: chrislusf/seaweedfs:4.54
+    image: chrislusf/seaweedfs:4.58
     environment:
       PW: ${DEV_DB_PASSWORD}
     entrypoint:
